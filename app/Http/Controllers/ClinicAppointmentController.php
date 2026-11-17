@@ -74,17 +74,14 @@ class ClinicAppointmentController extends Controller
             return $this->error('Please choose a valid token number.');
         }
 
-        // Same rule as the existing booking API: a posted name updates the patient's profile.
+        // The posted name is the patient's name for this booking only; the name they
+        // registered with stays as it is.
         $postedName = trim((string) $request->input('name', ''));
-        if ($postedName !== '') {
-            $patient->name = $postedName;
-            $patient->save();
-        }
 
         $date = $request->input('date') ?: Carbon::now()->toDateString();
         [$startTime, $endTime] = $this->clinicDayWindow($clinic);
 
-        $appointment = DB::transaction(function () use ($clinic, $doctor, $patient, $date, $tokenNo, $startTime, $endTime) {
+        $appointment = DB::transaction(function () use ($clinic, $doctor, $patient, $postedName, $date, $tokenNo, $startTime, $endTime) {
             // Same clinic row lock as the other booking paths, so two bookings can't take one token.
             Clinic::whereKey($clinic->id)->lockForUpdate()->first();
 
@@ -109,6 +106,7 @@ class ClinicAppointmentController extends Controller
 
             $appointment = new Appointment();
             $appointment->patient_id = $patient->id;
+            $appointment->patient_name = $postedName !== '' ? $postedName : null;
             $appointment->dr_id = $doctor->id;
             $appointment->clinic_id = $clinic->id;
             $appointment->token_no = $tokenNo;
@@ -135,7 +133,7 @@ class ClinicAppointmentController extends Controller
             (new NotificationController())->sendPushNotification(
                 $doctor->fcm_token,
                 'New Appointment Request',
-                'You have a new appointment request from ' . $patient->name . ' (token ' . $tokenNo . ')',
+                'You have a new appointment request from ' . $appointment->patientDisplayName() . ' (token ' . $tokenNo . ')',
                 'doctor',
                 [
                     'type' => 'new_appointment_request',
@@ -149,6 +147,7 @@ class ClinicAppointmentController extends Controller
             'message' => 'Appointment request sent!',
             'data' => [
                 'appointment' => $appointment,
+                'patient_name' => $appointment->patientDisplayName(),
                 'token_no' => $tokenNo,
                 'clinic' => ['id' => $clinic->id, 'name' => $clinic->name],
             ],
@@ -194,7 +193,7 @@ class ClinicAppointmentController extends Controller
             )
             ->when($request->filled('clinic_id'), fn ($query) => $query->where('clinic_id', (int) $request->input('clinic_id')))
             ->when($request->filled('doctor_id'), fn ($query) => $query->where('dr_id', (int) $request->input('doctor_id')))
-            ->with(['clinic:id,name', 'doctor:id,name,surname'])
+            ->with(['clinic:id,name', 'doctor:id,name,surname', 'patient:id,name,lastname'])
             ->orderBy('varAppointment')
             ->orderBy('token_no')
             ->get();
@@ -210,6 +209,7 @@ class ClinicAppointmentController extends Controller
 
         $tokens = $appointments->map(fn (Appointment $appointment) => [
             'appointment_id' => $appointment->id,
+            'patient_name' => $appointment->patientDisplayName(),
             'token_no' => (int) $appointment->token_no,
             'date' => $appointment->varAppointment,
             'clinic_id' => (int) $appointment->clinic_id,
@@ -290,7 +290,7 @@ class ClinicAppointmentController extends Controller
             (new NotificationController())->sendPushNotification(
                 $doctor->fcm_token,
                 'Appointment Canceled',
-                "The appointment with {$patient->name}" . ($releasedToken ? " (token {$releasedToken})" : '') . ' has been canceled.' . ($reason !== '' ? " Reason: {$reason}" : ''),
+                'The appointment with ' . $appointment->patientDisplayName() . ($releasedToken ? " (token {$releasedToken})" : '') . ' has been canceled.' . ($reason !== '' ? " Reason: {$reason}" : ''),
                 'doctor',
                 [
                     'type' => 'appointment_canceled',

@@ -18,6 +18,7 @@ class Appointment extends Model
     protected $fillable = [
         'id',
         'patient_id',
+        'patient_name',
         'dr_id',
         'clinic_id',
         'token_no',
@@ -180,6 +181,18 @@ class Appointment extends Model
     public function clinic()
     {
         return $this->belongsTo(Clinic::class, 'clinic_id');
+    }
+
+    /** The name given for this booking, else the patient's registered first and last name. */
+    public function patientDisplayName(): string
+    {
+        $bookingName = trim((string) $this->patient_name);
+
+        if ($bookingName !== '') {
+            return $bookingName;
+        }
+
+        return trim(($this->patient?->name ?? '') . ' ' . ($this->patient?->lastname ?? ''));
     }
 
     /** Leaves out tokens booked at a clinic, which aren't time-slot consultations. */

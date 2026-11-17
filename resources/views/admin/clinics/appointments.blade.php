@@ -127,7 +127,7 @@
                         $isPresent = $booking && (int) $booking->is_present === 1;
                         $label = 'Token ' . $number . ': ';
                         $label .= $booking
-                            ? ($personName($booking->patient, 'lastname') ?: 'Patient') . ($isPresent ? ' (present)' : '')
+                            ? ($booking->patientDisplayName() ?: 'Patient') . ($isPresent ? ' (present)' : '')
                             : 'available';
                     @endphp
                     <div class="cm-token {{ $booking ? 'is-booked' : '' }} {{ $isPresent ? 'is-present' : '' }} {{ $runningToken === $number ? 'is-running' : '' }}"
@@ -176,7 +176,7 @@
                             @php
                                 $cancelled = $appointment->chrIsCanceled === 'Y';
                                 $rejected = $appointment->chrIsRejected === 'Y';
-                                $patientName = $personName($appointment->patient, 'lastname');
+                                $patientName = $appointment->patientDisplayName();
                                 $doctorName = $personName($appointment->doctor, 'surname');
                             @endphp
                             <tr class="{{ $cancelled || $rejected ? 'cm-row-muted' : '' }}">

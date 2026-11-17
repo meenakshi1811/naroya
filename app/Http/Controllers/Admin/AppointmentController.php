@@ -85,7 +85,10 @@ class AppointmentController extends Controller
             ->appends($request?->query() ?? []);
 
         $appointments->getCollection()->transform(function ($item) {
-            $patientName = trim(collect([$item->patient_first_name, $item->patient_last_name])->filter()->implode(' '));
+            // A clinic booking can carry its own patient name; otherwise the registered name.
+            $patientName = trim((string) $item->patient_name) !== ''
+                ? trim((string) $item->patient_name)
+                : trim(collect([$item->patient_first_name, $item->patient_last_name])->filter()->implode(' '));
             $doctorName = trim(collect([$item->doctor_first_name, $item->doctor_surname])->filter()->implode(' '));
 
             return (object) [
@@ -152,6 +155,7 @@ class AppointmentController extends Controller
                     ->orWhere('appointment.endTime', 'like', '%' . $search . '%')
                     ->orWhere('appointment.varSympton', 'like', '%' . $search . '%')
                     ->orWhere('appointment.varSymptondesc', 'like', '%' . $search . '%')
+                    ->orWhere('appointment.patient_name', 'like', '%' . $search . '%')
                     ->orWhereHas('patient', function ($patientQuery) use ($search) {
                         $patientQuery->where('name', 'like', '%' . $search . '%')
                             ->orWhere('lastname', 'like', '%' . $search . '%');

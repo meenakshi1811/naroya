@@ -332,7 +332,7 @@ class ClinicTokenController extends Controller
         $patients = $appointments->map(fn (Appointment $appointment) => [
             'appointment_id' => $appointment->id,
             'token_no' => (int) $appointment->token_no,
-            'name' => trim(($appointment->patient?->name ?? '') . ' ' . ($appointment->patient?->lastname ?? '')),
+            'name' => $appointment->patientDisplayName(),
             'mobile' => $appointment->patient?->phone,
             'is_present' => (bool) $appointment->is_present,
             // Token numbers repeat across doctors, so each row says whose token it is.
