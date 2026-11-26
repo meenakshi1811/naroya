@@ -70,6 +70,7 @@ Route::middleware('auth:api')->group(function () {
     Route::delete('/doctor/employees/{id}', [App\Http\Controllers\ClinicStaffController::class, 'destroy']);
     Route::post('/doctor/clinic-patients/attendance', [App\Http\Controllers\ClinicTokenController::class, 'attendance']);
     Route::post('/doctor/clinic-token/set', [App\Http\Controllers\ClinicTokenController::class, 'set']);
+    Route::post('/doctor/clinic-token/book', [App\Http\Controllers\ClinicTokenController::class, 'book']); // walk-in patient, no account
     Route::post('/doctor/clinic-token/clear', [App\Http\Controllers\ClinicTokenController::class, 'clear']);
      Route::post('/doctor/prescription',[App\Http\Controllers\AppointmentController::class, 'handlePrescription']);
      Route::post('/update-payment-setup', [App\Http\Controllers\PaymentController::class, 'updatePaymentSetupStatus']);

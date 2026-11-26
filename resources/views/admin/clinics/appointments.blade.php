@@ -191,7 +191,7 @@
                                 </td>
                                 <td>
                                     <div class="fw-semibold" style="color: var(--cm-ink);">{{ $patientName ?: 'Deleted patient' }}</div>
-                                    <div class="cm-small cm-muted">{{ $appointment->patient?->phone ?: 'No phone' }}</div>
+                                    <div class="cm-small cm-muted">{{ $appointment->patientDisplayMobile() ?: 'No phone' }}</div>
                                 </td>
                                 <td class="cm-nowrap">{{ $doctorName ? 'Dr. ' . $doctorName : '—' }}</td>
                                 <td class="cm-nowrap">

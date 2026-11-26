@@ -19,10 +19,12 @@ class Appointment extends Model
         'id',
         'patient_id',
         'patient_name',
+        'patient_mobile',
         'dr_id',
         'clinic_id',
         'token_no',
         'is_clinic_booking',
+        'booked_by',
         'is_present',
         'token_reminder_sent_at',
         'token_reminder_pushed_at',
@@ -193,6 +195,14 @@ class Appointment extends Model
         }
 
         return trim(($this->patient?->name ?? '') . ' ' . ($this->patient?->lastname ?? ''));
+    }
+
+    /** The mobile given for this booking (a walk-in patient booked by clinic staff), else the patient's. */
+    public function patientDisplayMobile(): ?string
+    {
+        $bookingMobile = trim((string) $this->patient_mobile);
+
+        return $bookingMobile !== '' ? $bookingMobile : $this->patient?->phone;
     }
 
     /**

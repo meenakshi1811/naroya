@@ -7,10 +7,10 @@ use App\Models\Clinic;
 use App\Models\ClinicTokenQueue;
 use App\Models\Patients;
 use App\Models\User;
+use App\Services\ClinicTokenBooking;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -20,10 +20,6 @@ use Illuminate\Support\Facades\Validator;
  */
 class ClinicAppointmentController extends Controller
 {
-    /** Day window used when the clinic has no hours set (same default as the time-slot API). */
-    private const DEFAULT_START = '09:00';
-    private const DEFAULT_END = '21:00';
-
     /**
      * POST /api/patient/send-request-clinic with clinic_id, doctor_id, token_no,
      * optional name and optional date (Y-m-d, today or later; default today).
@@ -68,62 +64,21 @@ class ClinicAppointmentController extends Controller
             return $this->error('This doctor is not part of the selected clinic.');
         }
 
-        $tokenNo = (int) $request->input('token_no');
-
-        if ($clinic->max_tokens && $tokenNo > $clinic->max_tokens) {
-            return $this->error('Please choose a valid token number.');
-        }
-
         // The posted name is the patient's name for this booking only; the name they
         // registered with stays as it is.
         $postedName = trim((string) $request->input('name', ''));
+        $tokenNo = (int) $request->input('token_no');
 
-        $date = $request->input('date') ?: Carbon::now()->toDateString();
-        [$startTime, $endTime] = $this->clinicDayWindow($clinic);
-
-        $appointment = DB::transaction(function () use ($clinic, $doctor, $patient, $postedName, $date, $tokenNo, $startTime, $endTime) {
-            // Same clinic row lock as the other booking paths, so two bookings can't take one token.
-            Clinic::whereKey($clinic->id)->lockForUpdate()->first();
-
-            // Tokens are numbered per doctor: another doctor's token 1 doesn't block this one.
-            $takenTokens = Appointment::where('clinic_id', $clinic->id)
-                ->where('dr_id', $doctor->id)
-                ->where('varAppointment', $date)
-                ->where('chrIsCanceled', 'N')
-                ->where('chrIsRejected', 'N')
-                ->whereNotNull('token_no')
-                ->pluck('token_no')
-                ->map(fn ($token) => (int) $token)
-                ->flip();
-
-            if ($clinic->max_tokens && $takenTokens->count() >= $clinic->max_tokens) {
-                return 'No tokens are available with this doctor at ' . $clinic->name . ' on the selected date.';
-            }
-
-            if ($takenTokens->has($tokenNo)) {
-                return 'Token ' . $tokenNo . ' is already booked. Please choose another token.';
-            }
-
-            $appointment = new Appointment();
-            $appointment->patient_id = $patient->id;
-            $appointment->patient_name = $postedName !== '' ? $postedName : null;
-            $appointment->dr_id = $doctor->id;
-            $appointment->clinic_id = $clinic->id;
-            $appointment->token_no = $tokenNo;
-            $appointment->is_clinic_booking = 1;
-            $appointment->amount = $doctor->varFees ?? null;
-            $appointment->is_freeslot = 0;
-            $appointment->varAppointment = $date;
-            // A token is for the clinic's day, not a slot; the hours keep it visible in
-            // the existing appointment lists, which filter on endTime.
-            $appointment->startTime = $startTime;
-            $appointment->endTime = $endTime;
-            $appointment->varSympton = '';
-            $appointment->varSymptondesc = '';
-            $appointment->save();
-
-            return $appointment;
-        });
+        $appointment = app(ClinicTokenBooking::class)->book(
+            $clinic,
+            $doctor,
+            $request->input('date') ?: Carbon::now()->toDateString(),
+            $tokenNo,
+            [
+                'patient_id' => $patient->id,
+                'patient_name' => $postedName !== '' ? $postedName : null,
+            ]
+        );
 
         if (is_string($appointment)) {
             return $this->error($appointment);
@@ -322,18 +277,6 @@ class ClinicAppointmentController extends Controller
                 ],
             ],
         ], 200);
-    }
-
-    /** First session start to last session end, or the default day window. */
-    private function clinicDayWindow(Clinic $clinic): array
-    {
-        $sessions = collect($clinic->timings ?? [])->sortBy('start')->values();
-
-        if ($sessions->isEmpty()) {
-            return [self::DEFAULT_START, self::DEFAULT_END];
-        }
-
-        return [$sessions->first()['start'], $sessions->max('end')];
     }
 
     private function error(string $message, int $status = 400): JsonResponse

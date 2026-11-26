@@ -7,6 +7,7 @@ use App\Models\Clinic;
 use App\Models\ClinicTokenQueue;
 use App\Models\Patients;
 use App\Models\User;
+use App\Services\ClinicTokenBooking;
 use Carbon\Carbon;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
@@ -333,7 +334,7 @@ class ClinicTokenController extends Controller
             'appointment_id' => $appointment->id,
             'token_no' => (int) $appointment->token_no,
             'name' => $appointment->patientDisplayName(),
-            'mobile' => $appointment->patient?->phone,
+            'mobile' => $appointment->patientDisplayMobile(),
             'is_present' => (bool) $appointment->is_present,
             // Token numbers repeat across doctors, so each row says whose token it is.
             'doctor_id' => (int) $appointment->dr_id,
@@ -396,6 +397,89 @@ class ClinicTokenController extends Controller
             'total_patients' => $this->activeTokens($clinic, $doctorId, $date)->count(),
             'present_count' => $this->activeTokens($clinic, $doctorId, $date)->where('is_present', 1)->count(),
         ], $appointment->is_present ? 'Patient marked present.' : 'Patient marked not present.');
+    }
+
+    /**
+     * POST /api/doctor/clinic-token/book with token_no, name, mobile, optional doctor_id (see
+     * staffDoctorId) and date (Y-m-d, today or later; default today). A receptionist or the
+     * clinic's doctor books a token for a walk-in patient who has no Noraya account: only
+     * the name and mobile are kept on the booking, and no patient record is created.
+     * Returns the patient's token link and a WhatsApp link to send it.
+     */
+    public function book(Request $request): JsonResponse
+    {
+        $clinic = $this->staffClinic($request);
+        if ($clinic instanceof JsonResponse) {
+            return $clinic;
+        }
+
+        $validator = Validator::make($request->all(), [
+            'token_no' => 'required|integer|min:1',
+            'name' => 'required|string|max:255',
+            'mobile' => 'required|string|max:20',
+            'date' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+        ], [
+            'date.after_or_equal' => 'date must be today or a later date.',
+            'date.date_format' => 'date must be in Y-m-d format.',
+        ], [
+            'token_no' => 'token number',
+            'name' => 'full name',
+            'mobile' => 'mobile number',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error($validator->errors()->first());
+        }
+
+        // Keep a leading + and the digits only, so "+91 98765-43210" and "9876543210" both work.
+        $mobile = preg_replace('/(?!^\+)[^\d]/', '', trim((string) $request->input('mobile')));
+        $digits = ltrim($mobile, '+');
+
+        if (strlen($digits) < 10 || strlen($digits) > 15) {
+            return $this->error('Please enter a valid mobile number.');
+        }
+
+        $doctorId = $this->staffDoctorId($request, $clinic);
+        if ($doctorId instanceof JsonResponse) {
+            return $doctorId;
+        }
+
+        $doctor = User::find($doctorId);
+        $name = trim((string) $request->input('name'));
+        $date = $request->input('date') ?: $this->today();
+
+        $appointment = app(ClinicTokenBooking::class)->book($clinic, $doctor, $date, (int) $request->input('token_no'), [
+            'patient_name' => $name,
+            'patient_mobile' => $mobile,
+            'booked_by' => $request->user()->id,
+            // Booked by the clinic itself, so there is no request left for the doctor to accept.
+            'chrIsAccepted' => 'Y',
+        ]);
+
+        if (is_string($appointment)) {
+            return $this->error($appointment);
+        }
+
+        $tokenUrl = $appointment->publicTokenUrl();
+        $doctorName = 'Dr. ' . trim($doctor->name . ' ' . ($doctor->surname ?? ''));
+        $shareText = 'Hi ' . $name . ', your token at ' . $clinic->name . ' with ' . $doctorName
+            . ' is ' . $appointment->token_no . ' on ' . Carbon::parse($date)->format('d M Y') . '.'
+            . ' Follow your turn live: ' . $tokenUrl;
+        // A 10-digit number is taken as Indian (+91), as the app's numbers are.
+        $whatsappNumber = strlen($digits) === 10 ? '91' . $digits : $digits;
+
+        return $this->success([
+            'appointment_id' => $appointment->id,
+            'clinic_id' => $clinic->id,
+            'doctor_id' => $doctor->id,
+            'date' => $date,
+            'token_no' => (int) $appointment->token_no,
+            'patient_name' => $name,
+            'mobile' => $mobile,
+            'token_url' => $tokenUrl,
+            'share_text' => $shareText,
+            'whatsapp_url' => 'https://wa.me/' . $whatsappNumber . '?text=' . rawurlencode($shareText),
+        ], 'Token ' . $appointment->token_no . ' booked for ' . $name . '.');
     }
 
     /** POST /api/doctor/clinic-token/set with token_no and doctor_id (see staffDoctorId): jump to or recall a token; 0 resets. */
