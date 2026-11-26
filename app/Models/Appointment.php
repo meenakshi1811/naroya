@@ -180,6 +180,28 @@ class Appointment extends Model
         return $this->belongsTo(User::class, 'dr_id');
     }
 
+    /** The clinic doctor or employee who booked the token (none when the patient booked it in the app). */
+    public function bookedBy()
+    {
+        return $this->belongsTo(User::class, 'booked_by');
+    }
+
+    /** {id, name, role} of whoever at the clinic booked it, or null for a booking from the patient app. */
+    public function bookedBySummary(): ?array
+    {
+        if (! $this->booked_by) {
+            return null;
+        }
+
+        $user = $this->bookedBy;
+
+        return [
+            'id' => (int) $this->booked_by,
+            'name' => $user ? trim($user->name . ' ' . ($user->surname ?? '')) : null,
+            'role' => $user?->role,
+        ];
+    }
+
     public function clinic()
     {
         return $this->belongsTo(Clinic::class, 'clinic_id');

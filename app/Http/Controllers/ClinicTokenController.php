@@ -325,7 +325,7 @@ class ClinicTokenController extends Controller
         }
 
         $appointments = ($doctorId ? $this->activeTokens($clinic, $doctorId, $date) : $this->clinicTokens($clinic, $date))
-            ->with(['patient:id,name,lastname,phone', 'doctor:id,name,surname'])
+            ->with(['patient:id,name,lastname,phone', 'doctor:id,name,surname', 'bookedBy:id,name,surname,role'])
             ->orderBy('dr_id')
             ->orderBy('token_no')
             ->get();
@@ -341,6 +341,8 @@ class ClinicTokenController extends Controller
             'doctor_name' => $appointment->doctor ? trim($appointment->doctor->name . ' ' . ($appointment->doctor->surname ?? '')) : null,
             // Link to send the patient: their live token page, no login needed.
             'token_url' => $appointment->publicTokenUrl(),
+            // Who at the clinic booked it; null when the patient booked it in the app.
+            'booked_by' => $appointment->bookedBySummary(),
         ])->values();
 
         return $this->success([
@@ -479,6 +481,7 @@ class ClinicTokenController extends Controller
             'token_url' => $tokenUrl,
             'share_text' => $shareText,
             'whatsapp_url' => 'https://wa.me/' . $whatsappNumber . '?text=' . rawurlencode($shareText),
+            'booked_by' => $appointment->bookedBySummary(),
         ], 'Token ' . $appointment->token_no . ' booked for ' . $name . '.');
     }
 
