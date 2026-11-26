@@ -71,6 +71,9 @@
                 <a href="{{ route('admin.clinic.appointments', $clinic) }}" class="btn btn-outline-primary">
                     <i class="bi bi-calendar2-week me-1"></i> Appointments &amp; tokens
                 </a>
+                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#clinicQrModal">
+                    <i class="bi bi-qr-code me-1"></i> Token page &amp; QR
+                </button>
                 <a href="{{ route('admin.clinic.edit', $clinic) }}" class="btn btn-light">
                     <i class="bi bi-pencil me-1"></i> Edit profile
                 </a>
@@ -330,6 +333,7 @@
 
     @include('admin.clinics.partials.confirm-modal')
     @include('admin.partials.reset-password-modal')
+    @include('admin.clinics.partials.qr-modal')
 </div>
 
 <script>

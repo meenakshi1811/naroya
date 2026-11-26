@@ -27,6 +27,14 @@ Route::get('payment/failure', [PaymentController::class, 'failure'])->name('paym
 
 Route::get('/', [App\Http\Controllers\AdminAuthController::class, 'showLoginForm']);
 
+// Public clinic token page (no login), opened from the clinic's QR code.
+Route::get('/clinic/{clinic}', [App\Http\Controllers\PublicClinicController::class, 'clinic'])
+    ->whereNumber('clinic')->name('public.clinic');
+Route::get('/clinic/{clinic}/doctor/{doctor}', [App\Http\Controllers\PublicClinicController::class, 'show'])
+    ->whereNumber(['clinic', 'doctor'])->name('public.clinic.doctor');
+Route::get('/clinic/{clinic}/doctor/{doctor}/board', [App\Http\Controllers\PublicClinicController::class, 'boardJson'])
+    ->whereNumber(['clinic', 'doctor'])->middleware('throttle:300,1')->name('public.clinic.board');
+
 Route::get('/privacy-policy', function () {
     return view('privacy-policy');
 });
