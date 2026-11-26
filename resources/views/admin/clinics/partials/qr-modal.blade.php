@@ -31,6 +31,12 @@
                     <button type="button" class="btn btn-light" data-copy-target="clinicQrUrl"><i class="bi bi-clipboard"></i> Copy</button>
                 </div>
 
+                <p class="cm-small cm-muted mt-2 mb-0">
+                    Each patient's own link adds the doctor and their token:
+                    <code>{{ preg_replace('#^https?://#i', '', $publicUrl) }}/doctor/{doctor id}/token/{token no}</code>.
+                    The doctor app's patient list gives it ready to share.
+                </p>
+
                 @if($publicDoctors->count() > 1)
                     <div class="form-label mt-3 mb-1">Direct link for each doctor</div>
                     <ul class="cm-qr-doctors">

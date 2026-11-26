@@ -195,6 +195,24 @@ class Appointment extends Model
         return trim(($this->patient?->name ?? '') . ' ' . ($this->patient?->lastname ?? ''));
     }
 
+    /**
+     * The public page (no login) where the patient follows their clinic token, to share
+     * with them. It shows the queue for the day it is opened, so it is meant for the
+     * appointment date. Null when the booking holds no token.
+     */
+    public function publicTokenUrl(): ?string
+    {
+        if (! $this->clinic_id || $this->token_no === null) {
+            return null;
+        }
+
+        return route('public.clinic.token', [
+            'clinic' => $this->clinic_id,
+            'doctor' => $this->dr_id,
+            'token' => $this->token_no,
+        ]);
+    }
+
     /** Leaves out tokens booked at a clinic, which aren't time-slot consultations. */
     public function scopeWithoutClinicBookings($query)
     {

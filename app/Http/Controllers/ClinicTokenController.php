@@ -338,6 +338,8 @@ class ClinicTokenController extends Controller
             // Token numbers repeat across doctors, so each row says whose token it is.
             'doctor_id' => (int) $appointment->dr_id,
             'doctor_name' => $appointment->doctor ? trim($appointment->doctor->name . ' ' . ($appointment->doctor->surname ?? '')) : null,
+            // Link to send the patient: their live token page, no login needed.
+            'token_url' => $appointment->publicTokenUrl(),
         ])->values();
 
         return $this->success([

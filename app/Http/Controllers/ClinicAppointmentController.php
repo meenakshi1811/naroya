@@ -149,6 +149,7 @@ class ClinicAppointmentController extends Controller
                 'appointment' => $appointment,
                 'patient_name' => $appointment->patientDisplayName(),
                 'token_no' => $tokenNo,
+                'token_url' => $appointment->publicTokenUrl(),
                 'clinic' => ['id' => $clinic->id, 'name' => $clinic->name],
             ],
         ], 200);
@@ -218,6 +219,7 @@ class ClinicAppointmentController extends Controller
             'doctor_name' => $appointment->doctor ? trim($appointment->doctor->name . ' ' . ($appointment->doctor->surname ?? '')) : null,
             'status' => $appointment->chrIsAccepted === 'Y' ? 'accepted' : 'pending',
             'running_token' => $runningTokens[$appointment->clinic_id . '|' . $appointment->dr_id . '|' . $appointment->varAppointment] ?? 0,
+            'token_url' => $appointment->publicTokenUrl(),
         ])->values();
 
         return response()->json([
