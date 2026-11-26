@@ -213,19 +213,82 @@
         .google-play-link { display: inline-block; line-height: 0; transition: transform 0.15s ease, opacity 0.15s ease; }
         .google-play-link:hover { transform: translateY(-1px); opacity: 0.92; }
         .google-play-link img { height: 56px; width: auto; }
+
+        /* Laptops and desktops: a centred page instead of a stretched phone column. */
+        @media (min-width: 900px) {
+            body { min-height: 100vh; display: flex; align-items: center; }
+            .page { width: 100%; max-width: 620px; padding: 40px 24px; }
+            .date { font-size: 1.9rem; }
+
+            .page.has-ticket {
+                max-width: 1000px;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                grid-template-rows: auto auto 1fr auto;
+                grid-template-areas:
+                    "brand    date"
+                    "clinic   ticket"
+                    "serving  ticket"
+                    "foot     download";
+                column-gap: 28px;
+                align-items: start;
+            }
+
+            .has-ticket .brand-bar { grid-area: brand; margin: 0 0 28px; align-self: center; }
+            .has-ticket .date-block { grid-area: date; text-align: right; margin: 0 0 28px; align-self: center; }
+            .has-ticket .date-sub { margin: 2px 0 0; }
+            .has-ticket .clinic-card { grid-area: clinic; margin: 0 0 16px; padding: 20px 22px; }
+            .has-ticket .clinic-card .title { font-size: 1.2rem; }
+            .has-ticket .clinic-card .sub { font-size: 0.95rem; }
+
+            /* "Now serving" fills the rest of the left column, level with the ticket. */
+            .has-ticket .serving {
+                grid-area: serving;
+                align-self: stretch;
+                flex-direction: column;
+                align-items: flex-start;
+                justify-content: space-between;
+                margin: 0;
+                padding: 22px 24px;
+                min-height: 180px;
+            }
+            .has-ticket .serving .tile-label { font-size: 1.1rem; }
+            .has-ticket .serving .tile-number { font-size: 5rem; align-self: flex-end; }
+            .has-ticket .serving .tile-number.is-idle { font-size: 1.6rem; }
+
+            .has-ticket .ticket { grid-area: ticket; align-self: stretch; display: flex; flex-direction: column; margin: 0; }
+            .has-ticket .ticket-top { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 26px 24px; }
+            .has-ticket .ticket-number { font-size: 5.5rem; }
+            .has-ticket .ticket-bottom { padding: 20px 24px 22px; }
+            .has-ticket .ticket-title { font-size: 1.15rem; }
+
+            .has-ticket .foot { grid-area: foot; text-align: left; margin: 28px 0 0; align-self: center; font-size: 0.85rem; }
+            .has-ticket .download {
+                grid-area: download;
+                display: flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: 16px;
+                margin: 28px 0 0;
+                text-align: right;
+            }
+            .has-ticket .download p { margin: 0; max-width: 270px; }
+        }
     </style>
 </head>
 <body>
-<main class="page">
+<main class="page {{ $mine ? 'has-ticket' : '' }}">
     <header class="brand-bar">
         <img src="{{ asset('assets/img/patient-logo.png') }}" alt="" width="40" height="40">
         <span>Noraya</span>
     </header>
 
-    <h1 class="date">{{ $date->format('l, j M Y') }}</h1>
-    <p class="date-sub">Today's appointments</p>
+    <div class="date-block">
+        <h1 class="date">{{ $date->format('l, j M Y') }}</h1>
+        <p class="date-sub">Today's appointments</p>
+    </div>
 
-    <section class="card">
+    <section class="card clinic-card">
         <div class="row">
             <span class="icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>
