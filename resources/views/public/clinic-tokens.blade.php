@@ -2,6 +2,8 @@
     $doctorName = $doctor ? 'Dr. ' . trim($doctor->name . ' ' . ($doctor->surname ?? '')) : null;
     $pad = fn (int $number) => str_pad((string) $number, 2, '0', STR_PAD_LEFT);
     $mine = $status['my_token'] ?? null;
+    // Same logo and Play Store link as the affiliate referral page.
+    $googlePlayUrl = config('app.patient_google_play_url');
 
     // Same wording as the script below uses on refresh.
     $mineText = function (?array $mine): string {
@@ -59,7 +61,11 @@
             -webkit-font-smoothing: antialiased;
         }
 
-        .page { max-width: 480px; margin: 0 auto; padding: 20px 16px 28px; }
+        .page { max-width: 480px; margin: 0 auto; padding: 18px 16px 28px; }
+
+        .brand-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; }
+        .brand-bar img { width: 40px; height: 40px; border-radius: 10px; }
+        .brand-bar span { font-size: 1.25rem; font-weight: 800; color: var(--green-ink); letter-spacing: -0.01em; }
 
         .date { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
         .date-sub { color: var(--muted); font-size: 0.9rem; margin: 2px 0 16px; }
@@ -126,11 +132,20 @@
         .live { display: inline-flex; align-items: center; gap: 6px; }
         .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
         .foot.is-offline .dot { background: var(--orange); }
-        .brand { font-weight: 700; color: var(--green-ink); }
+        .download { margin-top: 22px; text-align: center; }
+        .download p { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; }
+        .google-play-link { display: inline-block; line-height: 0; transition: transform 0.15s ease, opacity 0.15s ease; }
+        .google-play-link:hover { transform: translateY(-1px); opacity: 0.92; }
+        .google-play-link img { height: 56px; width: auto; }
     </style>
 </head>
 <body>
 <main class="page">
+    <header class="brand-bar">
+        <img src="{{ asset('assets/img/patient-logo.png') }}" alt="" width="40" height="40">
+        <span>Noraya</span>
+    </header>
+
     <h1 class="date">{{ $date->format('l, j M Y') }}</h1>
     <p class="date-sub">Today's appointments</p>
 
@@ -189,9 +204,17 @@
         @endif
 
         <p class="foot" id="foot">
-            <span class="live"><i class="dot"></i> <span id="liveText">Updates automatically · {{ $status['updated_at'] }}</span></span><br>
-            Powered by <span class="brand">Noraya</span>
+            <span class="live"><i class="dot"></i> <span id="liveText">Updates automatically · {{ $status['updated_at'] }}</span></span>
         </p>
+    @endif
+
+    @if(! empty($googlePlayUrl))
+        <section class="download">
+            <p>Download the Noraya patient app to book and track your tokens.</p>
+            <a href="{{ $googlePlayUrl }}" class="google-play-link" target="_blank" rel="noopener noreferrer">
+                <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play">
+            </a>
+        </section>
     @endif
 </main>
 
