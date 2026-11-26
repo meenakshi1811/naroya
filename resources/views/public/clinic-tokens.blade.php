@@ -5,21 +5,21 @@
     // Same logo and Play Store link as the affiliate referral page.
     $googlePlayUrl = config('app.patient_google_play_url');
 
-    // Same wording as the script below uses on refresh.
-    $mineText = function (?array $mine): string {
-        if (! $mine) {
-            return '';
-        }
-
+    // The ticket's look and wording for a token state; mineView() in the script below matches it.
+    $mineView = function (array $mine): array {
         return match ($mine['state']) {
-            'serving' => "It's your turn now. Please go in.",
-            'passed' => 'Your turn has passed. Please check with the clinic.',
-            'not_booked' => "This token isn't booked for today.",
+            'serving' => ['serving', "It's your turn", 'Please go in to see the doctor.'],
+            'passed' => ['passed', 'Your turn has passed', 'Please speak to the clinic reception.'],
+            'not_booked' => ['not_booked', 'Not booked for today', 'Check the link with the clinic, or book in the Noraya app.'],
             default => $mine['ahead'] === 0
-                ? "You're next. Please be at the clinic."
-                : $mine['ahead'] . ($mine['ahead'] === 1 ? ' patient' : ' patients') . ' ahead of you',
+                ? ['next', "You're next", 'Please be at the clinic, ready to go in.']
+                : ['waiting', $mine['ahead'] . ($mine['ahead'] === 1 ? ' patient' : ' patients') . ' ahead of you', 'Stay close by. This page updates by itself.'],
         };
     };
+    // How far the queue has come towards the patient's token (shown while waiting).
+    $mineProgress = fn (array $mine, int $running) => $running > 0 && $mine['token_no'] > 0
+        ? max(6, min(100, (int) round($running / $mine['token_no'] * 100)))
+        : 6;
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -114,11 +114,87 @@
 
         .serving { background: var(--orange-soft); border: 1px solid var(--orange-line); color: var(--orange); }
 
-        .mine { background: var(--blue-soft); border: 1px solid var(--blue-line); color: var(--blue); flex-wrap: wrap; }
-        .mine-status { flex-basis: 100%; margin: 2px 0 0; font-size: 0.92rem; font-weight: 600; color: var(--ink); }
-        .mine.is-serving { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); }
-        .mine.is-serving .mine-status { color: var(--green-ink); }
-        .mine.is-passed .mine-status, .mine.is-not_booked .mine-status { color: var(--red); }
+        /* "Your token": a ticket whose colours follow the token's state. */
+        .ticket {
+            --accent: var(--blue);
+            --accent-soft: var(--blue-soft);
+            position: relative;
+            margin: 4px 0 12px;
+            border-radius: 20px;
+            background: var(--card);
+            box-shadow: 0 1px 2px rgba(20, 35, 26, 0.05), 0 8px 24px rgba(20, 35, 26, 0.07);
+        }
+
+        .ticket.is-next { --accent: var(--orange); --accent-soft: var(--orange-soft); }
+        .ticket.is-serving { --accent: var(--green-ink); --accent-soft: var(--green-soft); box-shadow: 0 0 0 2px var(--green), 0 10px 28px rgba(16, 144, 20, 0.18); }
+        .ticket.is-passed { --accent: #6b7280; --accent-soft: #f1f3f2; }
+        .ticket.is-not_booked { --accent: var(--red); --accent-soft: #fdeeea; }
+
+        .ticket-top {
+            background: var(--accent-soft);
+            border-radius: 20px 20px 0 0;
+            padding: 16px 18px 18px;
+            text-align: center;
+            color: var(--accent);
+        }
+
+        .ticket-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+        .ticket-label svg { width: 16px; height: 16px; }
+        .ticket-number { display: block; font-size: 3.6rem; font-weight: 800; line-height: 1.05; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .ticket.is-passed .ticket-number, .ticket.is-not_booked .ticket-number { opacity: 0.55; }
+
+        /* Perforation with a notch cut out on each side. */
+        .ticket-cut { position: relative; height: 0; border-top: 2px dashed var(--border); margin: 0 18px; }
+        .ticket-cut::before, .ticket-cut::after {
+            content: '';
+            position: absolute;
+            top: -11px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--bg);
+        }
+        .ticket-cut::before { left: -29px; }
+        .ticket-cut::after { right: -29px; }
+
+        .ticket-bottom { padding: 16px 18px 18px; }
+        .ticket-status { display: flex; align-items: center; gap: 12px; }
+
+        .ticket-icon {
+            flex: none;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .ticket-icon svg { width: 22px; height: 22px; display: none; }
+        .ticket.is-waiting .icon-waiting, .ticket.is-next .icon-next, .ticket.is-serving .icon-serving,
+        .ticket.is-passed .icon-passed, .ticket.is-not_booked .icon-not_booked { display: block; }
+        .ticket.is-serving .ticket-icon { animation: pulse 1.6s ease-out infinite; }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(16, 144, 20, 0.35); }
+            100% { box-shadow: 0 0 0 12px rgba(16, 144, 20, 0); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .ticket.is-serving .ticket-icon { animation: none; }
+        }
+
+        .ticket-title { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--ink); line-height: 1.3; }
+        .ticket.is-serving .ticket-title, .ticket.is-not_booked .ticket-title { color: var(--accent); }
+        .ticket-hint { margin: 2px 0 0; font-size: 0.86rem; color: var(--muted); line-height: 1.4; }
+
+        .ticket-progress { margin-top: 14px; display: none; }
+        .ticket.is-waiting .ticket-progress, .ticket.is-next .ticket-progress { display: block; }
+        .progress-track { height: 8px; border-radius: 999px; background: #edf1ee; overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.6s ease; }
+        .progress-ends { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .progress-ends strong { color: var(--ink); font-weight: 700; }
 
         .section-title { font-weight: 700; font-size: 1rem; margin: 4px 0 10px; }
 
@@ -193,13 +269,38 @@
         </section>
 
         @if($mine)
-            <section class="tile mine is-{{ $mine['state'] }}" id="mineTile" aria-live="polite">
-                <span class="tile-label">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M10 6v12" stroke-dasharray="2 2.5"/></svg>
-                    Your token
-                </span>
-                <span class="tile-number">{{ $pad($mine['token_no']) }}</span>
-                <p class="mine-status" id="mineStatus">{{ $mineText($mine) }}</p>
+            @php [$mineKey, $mineTitle, $mineHint] = $mineView($mine); @endphp
+            <section class="ticket is-{{ $mineKey }}" id="ticket" aria-live="polite">
+                <div class="ticket-top">
+                    <span class="ticket-label">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M10 6v12" stroke-dasharray="2 2.5"/></svg>
+                        Your token
+                    </span>
+                    <span class="ticket-number">{{ $pad($mine['token_no']) }}</span>
+                </div>
+                <div class="ticket-cut" aria-hidden="true"></div>
+                <div class="ticket-bottom">
+                    <div class="ticket-status">
+                        <span class="ticket-icon" aria-hidden="true">
+                            <svg class="icon-waiting" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>
+                            <svg class="icon-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+                            <svg class="icon-serving" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 10"/></svg>
+                            <svg class="icon-passed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4M12 8v4l3 2"/></svg>
+                            <svg class="icon-not_booked" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>
+                        </span>
+                        <div>
+                            <p class="ticket-title" id="ticketTitle">{{ $mineTitle }}</p>
+                            <p class="ticket-hint" id="ticketHint">{{ $mineHint }}</p>
+                        </div>
+                    </div>
+                    <div class="ticket-progress" aria-hidden="true">
+                        <div class="progress-track"><div class="progress-fill" id="progressFill" style="width: {{ $mineProgress($mine, $status['running_token']) }}%"></div></div>
+                        <div class="progress-ends">
+                            <span>Now <strong id="progressNow">{{ $status['running_token'] === 0 ? '--' : $pad($status['running_token']) }}</strong></span>
+                            <span>You <strong>{{ $pad($mine['token_no']) }}</strong></span>
+                        </div>
+                    </div>
+                </div>
             </section>
         @endif
 
@@ -224,21 +325,21 @@
         var url = @json($boardUrl);
         var today = @json($status['date']);
         var serving = document.getElementById('servingNumber');
-        var mineTile = document.getElementById('mineTile');
-        var mineStatus = document.getElementById('mineStatus');
+        var ticket = document.getElementById('ticket');
         var foot = document.getElementById('foot');
         var liveText = document.getElementById('liveText');
         var pad = function (n) { return n < 10 ? '0' + n : String(n); };
 
-        function mineText(mine) {
+        // Matches $mineView in the page's PHP.
+        function mineView(mine) {
             switch (mine.state) {
-                case 'serving': return "It's your turn now. Please go in.";
-                case 'passed': return 'Your turn has passed. Please check with the clinic.';
-                case 'not_booked': return "This token isn't booked for today.";
+                case 'serving': return ['serving', "It's your turn", 'Please go in to see the doctor.'];
+                case 'passed': return ['passed', 'Your turn has passed', 'Please speak to the clinic reception.'];
+                case 'not_booked': return ['not_booked', 'Not booked for today', 'Check the link with the clinic, or book in the Noraya app.'];
                 default:
                     return mine.ahead === 0
-                        ? "You're next. Please be at the clinic."
-                        : mine.ahead + (mine.ahead === 1 ? ' patient' : ' patients') + ' ahead of you';
+                        ? ['next', "You're next", 'Please be at the clinic, ready to go in.']
+                        : ['waiting', mine.ahead + (mine.ahead === 1 ? ' patient' : ' patients') + ' ahead of you', 'Stay close by. This page updates by itself.'];
             }
         }
 
@@ -252,9 +353,16 @@
             serving.textContent = status.running_token === 0 ? 'Not started' : pad(status.running_token);
             serving.classList.toggle('is-idle', status.running_token === 0);
 
-            if (mineTile && status.my_token) {
-                mineTile.className = 'tile mine is-' + status.my_token.state;
-                mineStatus.textContent = mineText(status.my_token);
+            if (ticket && status.my_token) {
+                var mine = status.my_token;
+                var view = mineView(mine);
+                var running = status.running_token;
+                ticket.className = 'ticket is-' + view[0];
+                document.getElementById('ticketTitle').textContent = view[1];
+                document.getElementById('ticketHint').textContent = view[2];
+                document.getElementById('progressNow').textContent = running === 0 ? '--' : pad(running);
+                document.getElementById('progressFill').style.width =
+                    (running > 0 ? Math.max(6, Math.min(100, Math.round(running / mine.token_no * 100))) : 6) + '%';
             }
 
             foot.classList.remove('is-offline');
