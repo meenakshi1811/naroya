@@ -485,6 +485,82 @@ class ClinicTokenController extends Controller
         ], 'Token ' . $appointment->token_no . ' booked for ' . $name . '.');
     }
 
+    /**
+     * POST /api/doctor/clinic-token/cancel with appointment_id and an optional reason.
+     * A receptionist or doctor removes one token booking at their clinic, e.g. one booked
+     * with a wrong mobile number: the booking is cancelled and its token number is free to
+     * book again. A patient who booked it in the app gets a push saying so.
+     */
+    public function cancel(Request $request): JsonResponse
+    {
+        $clinic = $this->staffClinic($request);
+        if ($clinic instanceof JsonResponse) {
+            return $clinic;
+        }
+
+        $validator = Validator::make($request->all(), [
+            'appointment_id' => 'required|integer',
+            'reason' => 'nullable|string|max:1000',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error($validator->errors()->first());
+        }
+
+        $appointment = Appointment::with('patient:id,fcm_token')
+            ->whereKey((int) $request->input('appointment_id'))
+            ->where('clinic_id', $clinic->id)
+            ->where('is_clinic_booking', 1)
+            ->first();
+
+        if (! $appointment) {
+            return $this->error('Token booking not found in your clinic.');
+        }
+
+        if ($appointment->chrIsCanceled === 'Y') {
+            return $this->error('This token booking is already cancelled.');
+        }
+
+        $releasedToken = $appointment->token_no !== null ? (int) $appointment->token_no : null;
+        $reason = trim((string) $request->input('reason', ''));
+
+        $changes = ['chrIsCanceled' => 'Y', 'token_no' => null];
+        // Without a reason the column is left as it is rather than set to NULL.
+        if ($reason !== '') {
+            $changes['varCancelReason'] = $reason;
+        }
+
+        $appointment->update($changes);
+
+        $fcmToken = $appointment->patient?->fcm_token;
+        if (! empty($fcmToken)) {
+            (new NotificationController())->sendPushNotification(
+                $fcmToken,
+                'Token cancelled',
+                'Your token' . ($releasedToken ? ' ' . $releasedToken : '') . ' at ' . $clinic->name . ' was cancelled by the clinic.'
+                    . ($reason !== '' ? ' Reason: ' . $reason : ''),
+                'patient',
+                [
+                    'type' => 'clinic_token_cancelled',
+                    'appointmentId' => $appointment->id,
+                    'clinicId' => $clinic->id,
+                ],
+                'clinic_token_cancelled'
+            );
+        }
+
+        return $this->success([
+            'appointment_id' => $appointment->id,
+            'clinic_id' => $clinic->id,
+            'doctor_id' => (int) $appointment->dr_id,
+            'date' => $appointment->varAppointment,
+            'token_no' => $releasedToken,
+            'patient_name' => $appointment->patientDisplayName(),
+        ], $releasedToken
+            ? 'Token ' . $releasedToken . ' cancelled. It can be booked again.'
+            : 'Token booking cancelled.');
+    }
+
     /** POST /api/doctor/clinic-token/set with token_no and doctor_id (see staffDoctorId): jump to or recall a token; 0 resets. */
     public function set(Request $request): JsonResponse
     {
