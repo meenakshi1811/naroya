@@ -524,6 +524,7 @@ class PatientController extends Controller
                             ->join('dr_category', 'users.category', '=', 'dr_category.id')
                             ->where('favourite.patinet_id', $patient->id) // Make sure to prefix the column with the table name
                             ->where('favourite.chrFav', 'Y')
+                            ->where('users.show_in_listing', 1)  // doctors can hide themselves from listings
                             ->tap(function ($query) use ($locationFilters, $languageIds, $homeSpeciality) {
                                 $this->applyOptionalDoctorFilters($query, $locationFilters, $languageIds, $homeSpeciality);
                             })
@@ -671,6 +672,7 @@ class PatientController extends Controller
                                 'dr_category.title as speciality'
                             )
                                 ->where('users.chrApproval', 'Y')
+                                ->where('users.show_in_listing', 1)  // doctors can hide themselves from listings
                                 ->join('dr_category', 'users.category', '=', 'dr_category.id')
                                 ->tap(function ($query) use ($locationFilters, $languageIds, $speciality) {
                                     $this->applyOptionalDoctorFilters($query, $locationFilters, $languageIds, $speciality);
@@ -720,6 +722,7 @@ class PatientController extends Controller
                                 ->join('users', 'favourite.user_id', '=', 'users.id') // Ensure user_id exists in the favourite table
                                 ->join('dr_category', 'users.category', '=', 'dr_category.id')
                                 ->where('users.chrApproval', 'Y')
+                                ->where('users.show_in_listing', 1)  // doctors can hide themselves from listings
                                 ->tap(function ($query) use ($locationFilters, $languageIds, $speciality) {
                                     $this->applyOptionalDoctorFilters($query, $locationFilters, $languageIds, $speciality);
                                 })
@@ -957,6 +960,7 @@ class PatientController extends Controller
                             'dr_category.title as categoryName'
                         )
                             ->where('chrApproval', 'Y')  // Only approved doctors
+                            ->where('users.show_in_listing', 1)  // doctors can hide themselves from listings
                             ->join('dr_category', 'users.category', '=', 'dr_category.id');
 
                         $this->applyOptionalDoctorFilters($searchDoctor, $locationFilters, $languageIds, $speciality);
@@ -2006,6 +2010,7 @@ class PatientController extends Controller
             'users.varTimeDuration as Consaltation Time'
         )
             ->where('chrApproval', 'Y')
+            ->where('users.show_in_listing', 1)  // doctors can hide themselves from listings
             ->join('dr_category', 'users.category', '=', 'dr_category.id')
             ->leftJoin('block', function ($join) use ($patient) {
                 $join->on('block.dr_id', '=', 'users.id')

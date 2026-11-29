@@ -455,6 +455,7 @@ class AuthController extends Controller
             'users.localization_id',
             'users.role',
             'users.clinic_id',
+            'users.show_in_listing',
             'language_master.language_name as localization_language_name',
             'cities.name as city_name'
         )
