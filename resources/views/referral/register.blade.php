@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" type="image/png" href="{{ asset('assets/img/fav.png') }}">
+    <link rel="icon" type="image/svg+xml" href="{{ asset('assets/img/patient-favicon.svg') }}">
+    <link rel="alternate icon" type="image/png" href="{{ asset('assets/img/patient-logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('assets/img/patient-logo.png') }}">
     <title>Patient Registration — {{ $affiliate->name }}</title>
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
