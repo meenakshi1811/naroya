@@ -17,6 +17,9 @@ use App\Http\Middleware\AuthenticateToken;
 
 Route::post('/login',[App\Http\Controllers\AuthController::class, 'login']);
 Route::post('/register',[App\Http\Controllers\AuthController::class, 'register']);
+// Clinic owner self sign-up (step 1, no login yet) and Razorpay's subscription webhook.
+Route::post('/clinic/signup', [App\Http\Controllers\ClinicSignupController::class, 'account']);
+Route::post('/razorpay/webhook', App\Http\Controllers\RazorpayWebhookController::class);
 Route::get('/stripe/refresh/{userId}', [App\Http\Controllers\AuthController::class, 'refreshOnboarding'])->name('stripe.refresh');
 Route::get('/countries',[App\Http\Controllers\AuthController::class, 'countries']);
 Route::get('/languages',[App\Http\Controllers\AuthController::class, 'languages']);
@@ -63,6 +66,13 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/doctor/clinic-patients', [App\Http\Controllers\ClinicTokenController::class, 'patients']);
     // Clinic staff: the logged-in user's clinic, and a clinic doctor's employees
     Route::get('/my-clinic', [App\Http\Controllers\ClinicStaffController::class, 'clinic']);
+    // Clinic sign-up step 2 and the clinic owner's subscription
+    Route::post('/clinic/signup/clinic', [App\Http\Controllers\ClinicSignupController::class, 'clinic']);
+    Route::get('/subscription/plans', [App\Http\Controllers\SubscriptionController::class, 'plans']);
+    Route::post('/subscription/create', [App\Http\Controllers\SubscriptionController::class, 'create']);
+    Route::post('/subscription/verify', [App\Http\Controllers\SubscriptionController::class, 'verify']);
+    Route::get('/subscription/details', [App\Http\Controllers\SubscriptionController::class, 'details']);
+    Route::post('/subscription/cancel', [App\Http\Controllers\SubscriptionController::class, 'cancel']);
     Route::post('/doctor/listing-visibility', [App\Http\Controllers\DoctorListingController::class, 'update']);
     Route::get('/my-clinic/doctors', [App\Http\Controllers\ClinicStaffController::class, 'doctors']);
     Route::get('/doctor/employees', [App\Http\Controllers\ClinicStaffController::class, 'index']);

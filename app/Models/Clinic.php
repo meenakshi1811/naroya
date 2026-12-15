@@ -27,10 +27,13 @@ class Clinic extends Model
         'description',
         'logo',
         'is_active',
+        'owner_id',
+        'terms_accepted_at',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'terms_accepted_at' => 'datetime',
         'timings' => 'array',
         'max_tokens' => 'integer',
     ];

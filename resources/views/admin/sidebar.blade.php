@@ -44,6 +44,9 @@
                         <li class="nav-item"> <a href="{{ url('/admin/payment-ledger') }}" class="nav-link {{ (Request::segment('2') == 'payment-ledger') ? 'active': ''}}"> <i class="nav-icon bi bi-circle"></i>
                             <p>Payment Ledger</p>
                         </a> </li>
+                        <li class="nav-item"> <a href="{{ route('admin.subscription-plans') }}" class="nav-link {{ (Request::segment('2') == 'subscription-plans') ? 'active': ''}}"> <i class="nav-icon bi bi-tags"></i>
+                            <p>Subscription Plans</p>
+                        </a> </li>
                         <li class="nav-item"> <a href="{{ url('/admin/affiliate') }}" class="nav-link {{ (Request::segment('2') == 'affiliate') ? 'active': ''}}"> <i class="nav-icon bi bi-share"></i>
                             <p>Affiliate</p>
                         </a> </li>

@@ -151,6 +151,9 @@ Route::delete('/admin/delete-patient/{id}', [App\Http\Controllers\PatientControl
     Route::get('/admin/clinic/{clinic}', [App\Http\Controllers\Admin\ClinicController::class, 'show'])->name('admin.clinic.show');
     Route::get('/admin/clinic/{clinic}/edit', [App\Http\Controllers\Admin\ClinicController::class, 'edit'])->name('admin.clinic.edit');
     Route::get('/admin/clinic/{clinic}/appointments', [App\Http\Controllers\Admin\ClinicController::class, 'appointments'])->name('admin.clinic.appointments');
+    Route::get('/admin/subscription-plans', [App\Http\Controllers\Admin\SubscriptionPlanController::class, 'index'])->name('admin.subscription-plans');
+    Route::post('/admin/subscription-plans', [App\Http\Controllers\Admin\SubscriptionPlanController::class, 'store'])->name('admin.subscription-plans.store');
+    Route::put('/admin/subscription-plans/{plan}', [App\Http\Controllers\Admin\SubscriptionPlanController::class, 'update'])->name('admin.subscription-plans.update');
     Route::put('/admin/clinic/{clinic}', [App\Http\Controllers\Admin\ClinicController::class, 'update'])->name('admin.clinic.update');
     Route::delete('/admin/clinic/{clinic}', [App\Http\Controllers\Admin\ClinicController::class, 'destroy'])->name('admin.clinic.destroy');
 
