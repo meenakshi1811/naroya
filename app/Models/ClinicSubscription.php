@@ -21,6 +21,8 @@ class ClinicSubscription extends Model
         'start_date',
         'end_date',
         'auto_renew',
+        'is_trial',
+        'trial_end_at',
         'last_payment_id',
         'cancelled_at',
     ];
@@ -28,8 +30,10 @@ class ClinicSubscription extends Model
     protected $casts = [
         'amount' => 'float',
         'auto_renew' => 'boolean',
+        'is_trial' => 'boolean',
         'start_date' => 'datetime',
         'end_date' => 'datetime',
+        'trial_end_at' => 'datetime',
         'cancelled_at' => 'datetime',
     ];
 
@@ -52,6 +56,15 @@ class ClinicSubscription extends Model
         return $this->payment_status === 'paid'
             && $this->end_date !== null
             && $this->end_date->isFuture();
+    }
+
+    /**
+     * In the trial until Razorpay takes the first regular charge: the mandate is set up
+     * (authenticated) but the subscription hasn't gone active yet.
+     */
+    public function isInTrial(): bool
+    {
+        return $this->is_trial && $this->status === 'authenticated' && $this->isActive();
     }
 
     public function remainingDays(): int
@@ -79,9 +92,12 @@ class ClinicSubscription extends Model
             'end_date' => $this->end_date?->toDateTimeString(),
             'remaining_days' => $this->remainingDays(),
             'status' => $this->status,
-            'is_active' => $this->isActive(),
+            'is_active' => $this->isActive() ? 1 : 0,
             'auto_renew' => (bool) $this->auto_renew,
             'payment_status' => $this->payment_status,
+            // During a trial end_date is the trial's end, when the first regular charge is due.
+            'is_trial' => $this->isInTrial(),
+            'trial_end' => $this->trial_end_at?->toDateTimeString(),
         ];
     }
 }

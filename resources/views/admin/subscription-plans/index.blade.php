@@ -67,6 +67,7 @@
                             <th>Plan</th>
                             <th>Price</th>
                             <th>Billing</th>
+                            <th>Trial</th>
                             <th>Active subscriptions</th>
                             <th>Status</th>
                             <th>Razorpay plan</th>
@@ -83,7 +84,18 @@
                                     @endif
                                 </td>
                                 <td class="cm-nowrap fw-semibold">{{ $money($plan) }}</td>
-                                <td class="cm-nowrap">{{ $plan->billing_label }}</td>
+                                <td class="cm-nowrap">
+                                    {{ $plan->billing_label }}
+                                    <div class="cm-small cm-muted">{{ $plan->total_count }} {{ $plan->total_count === 1 ? 'cycle' : 'cycles' }}</div>
+                                </td>
+                                <td class="cm-nowrap">
+                                    @if($plan->trial_days > 0)
+                                        {{ $plan->trial_days }} days
+                                        <div class="cm-small cm-muted">₹{{ number_format($plan->trial_fee, 2) }} upfront</div>
+                                    @else
+                                        <span class="cm-muted">—</span>
+                                    @endif
+                                </td>
                                 <td>{{ number_format($plan->active_subscribers) }}</td>
                                 <td>
                                     @if($plan->is_active)
@@ -92,7 +104,17 @@
                                         <span class="cm-badge cm-badge-gray cm-badge-dot">Off sale</span>
                                     @endif
                                 </td>
-                                <td class="cm-small cm-muted cm-nowrap">{{ $plan->razorpay_plan_id ?? '—' }}</td>
+                                <td class="cm-small cm-muted cm-nowrap">
+                                    {{ $plan->razorpay_plan_id ?? '—' }}
+                                    @if($plan->razorpay_mode)
+                                        <div>
+                                            <span class="cm-badge {{ $plan->razorpay_mode === 'live' ? 'cm-badge-green' : 'cm-badge-amber' }}">{{ ucfirst($plan->razorpay_mode) }}</span>
+                                            @if($plan->razorpay_mode !== $razorpayMode)
+                                                <span title="The app only offers plans from the Razorpay account whose keys are configured now.">not offered with current keys</span>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td class="text-end">
                                     <button type="button" class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#planEditModal{{ $plan->id }}">
                                         <i class="bi bi-pencil me-1"></i> Edit
@@ -148,6 +170,24 @@
                             </div>
                         </div>
                     </div>
+                    <div class="row g-3 mt-0">
+                        <div class="col-4">
+                            <label for="plan_trial_days" class="form-label">Trial days</label>
+                            <input type="number" id="plan_trial_days" name="trial_days" class="form-control" min="0" max="365" value="{{ old('trial_days', 0) }}">
+                        </div>
+                        <div class="col-4">
+                            <label for="plan_trial_fee" class="form-label">Trial fee</label>
+                            <div class="input-group">
+                                <span class="input-group-text">₹</span>
+                                <input type="number" id="plan_trial_fee" name="trial_fee" class="form-control" min="0" step="0.01" value="{{ old('trial_fee', 0) }}">
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <label for="plan_total_count" class="form-label">Billing cycles<span class="cm-optional">Optional</span></label>
+                            <input type="number" id="plan_total_count" name="total_count" class="form-control" min="1" max="1000" value="{{ old('total_count') }}" placeholder="about 10 years">
+                        </div>
+                    </div>
+                    <p class="cm-small cm-muted mt-2 mb-0">Trial days count from the clinic's sign-up; the trial fee is charged at checkout and regular billing starts when the trial ends. 0 days = no trial.</p>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
@@ -179,6 +219,23 @@
                         <div class="mb-3">
                             <label for="plan_description_{{ $plan->id }}" class="form-label">Description<span class="cm-optional">Optional</span></label>
                             <textarea id="plan_description_{{ $plan->id }}" name="description" class="form-control" rows="2" maxlength="1000">{{ $plan->description }}</textarea>
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-4">
+                                <label for="plan_trial_days_{{ $plan->id }}" class="form-label">Trial days</label>
+                                <input type="number" id="plan_trial_days_{{ $plan->id }}" name="trial_days" class="form-control" min="0" max="365" required value="{{ $plan->trial_days }}">
+                            </div>
+                            <div class="col-4">
+                                <label for="plan_trial_fee_{{ $plan->id }}" class="form-label">Trial fee</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">₹</span>
+                                    <input type="number" id="plan_trial_fee_{{ $plan->id }}" name="trial_fee" class="form-control" min="0" step="0.01" required value="{{ $plan->trial_fee }}">
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <label for="plan_total_count_{{ $plan->id }}" class="form-label">Billing cycles</label>
+                                <input type="number" id="plan_total_count_{{ $plan->id }}" name="total_count" class="form-control" min="1" max="1000" required value="{{ $plan->total_count }}">
+                            </div>
                         </div>
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" role="switch" id="plan_active_{{ $plan->id }}" name="is_active" value="1" @checked($plan->is_active)>

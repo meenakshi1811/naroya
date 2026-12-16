@@ -32,10 +32,13 @@ class SubscriptionPlanController extends Controller
             'renewing' => ClinicSubscription::where('payment_status', 'paid')->where('end_date', '>', now())->where('auto_renew', true)->count(),
         ];
 
+        $razorpay = app(RazorpayClient::class);
+
         return view('admin.subscription-plans.index', [
             'plans' => $plans,
             'stats' => $stats,
-            'razorpayReady' => app(RazorpayClient::class)->isConfigured(),
+            'razorpayReady' => $razorpay->isConfigured(),
+            'razorpayMode' => $razorpay->mode(),
         ]);
     }
 
@@ -48,6 +51,9 @@ class SubscriptionPlanController extends Controller
             'currency' => ['required', Rule::in(['INR'])],
             'period' => ['required', Rule::in(SubscriptionPlan::PERIODS)],
             'interval' => 'required|integer|min:1|max:12',
+            'total_count' => 'nullable|integer|min:1|max:1000',
+            'trial_days' => 'nullable|integer|min:0|max:365',
+            'trial_fee' => 'nullable|numeric|min:0|max:99999',
         ]);
 
         try {
@@ -65,20 +71,27 @@ class SubscriptionPlanController extends Controller
             return back()->withInput()->with('error', 'Razorpay did not create the plan: ' . $e->getMessage());
         }
 
-        SubscriptionPlan::create($validated + [
-            'total_count' => SubscriptionPlan::defaultTotalCount($validated['period'], (int) $validated['interval']),
+        SubscriptionPlan::create([
+            'total_count' => $validated['total_count'] ?? SubscriptionPlan::defaultTotalCount($validated['period'], (int) $validated['interval']),
+            'trial_days' => (int) ($validated['trial_days'] ?? 0),
+            'trial_fee' => (float) ($validated['trial_fee'] ?? 0),
             'razorpay_plan_id' => $remote['id'],
+            'razorpay_mode' => $razorpay->mode(),
             'is_active' => true,
-        ]);
+        ] + $validated);
 
         return redirect()->route('admin.subscription-plans')->with('success', 'Plan "' . $validated['name'] . '" added and created in Razorpay.');
     }
 
     public function update(Request $request, SubscriptionPlan $plan)
     {
+        // Trial terms and billing cycles are ours, so they can change; they apply to new subscriptions.
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
+            'total_count' => 'required|integer|min:1|max:1000',
+            'trial_days' => 'required|integer|min:0|max:365',
+            'trial_fee' => 'required|numeric|min:0|max:99999',
         ]);
 
         $plan->fill($validated);

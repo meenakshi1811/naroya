@@ -27,6 +27,12 @@ class RazorpayClient
         return $this->keyId() !== '' && (string) config('services.razorpay.secret') !== '';
     }
 
+    /** "live" for rzp_live_ keys, otherwise "test": plans made in one account don't exist in the other. */
+    public function mode(): string
+    {
+        return str_starts_with($this->keyId(), 'rzp_live_') ? 'live' : 'test';
+    }
+
     /** POST /plans: a plan billed every $interval $period(s); $amount in rupees. */
     public function createPlan(string $name, float $amount, string $currency, string $period, int $interval, ?string $description = null): array
     {
@@ -42,23 +48,40 @@ class RazorpayClient
         ]);
     }
 
-    /** POST /subscriptions for a Razorpay plan, renewing for $totalCount cycles. */
-    public function createSubscription(string $razorpayPlanId, int $totalCount, array $notes = []): array
+    /**
+     * POST /subscriptions for a Razorpay plan, renewing for $totalCount cycles. For a trial,
+     * $startAt (unix time) delays the first regular charge and $upfrontPaise is charged at
+     * checkout as an add-on.
+     */
+    public function createSubscription(string $razorpayPlanId, int $totalCount, array $notes = [], ?int $startAt = null, int $upfrontPaise = 0, string $upfrontName = 'Trial'): array
     {
-        return $this->post('subscriptions', [
+        $payload = [
             'plan_id' => $razorpayPlanId,
             'total_count' => $totalCount,
             'quantity' => 1,
             'customer_notify' => 1,
             'notes' => $notes,
-        ]);
+        ];
+
+        if ($startAt !== null) {
+            $payload['start_at'] = $startAt;
+        }
+
+        if ($upfrontPaise > 0) {
+            $payload['addons'] = [['item' => ['name' => $upfrontName, 'amount' => $upfrontPaise, 'currency' => 'INR']]];
+        }
+
+        return $this->post('subscriptions', $payload);
     }
 
     public function fetchSubscription(string $subscriptionId): array
     {
-        $response = $this->http()->get(self::BASE_URL . 'subscriptions/' . $subscriptionId);
+        return $this->decode($this->http()->get(self::BASE_URL . 'subscriptions/' . $subscriptionId));
+    }
 
-        return $this->decode($response);
+    public function fetchPayment(string $paymentId): array
+    {
+        return $this->decode($this->http()->get(self::BASE_URL . 'payments/' . $paymentId));
     }
 
     /** Stops renewing; with $atCycleEnd the paid period runs out first. */

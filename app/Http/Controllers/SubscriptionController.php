@@ -24,17 +24,21 @@ class SubscriptionController extends Controller
     ) {
     }
 
-    /** GET /api/subscription/plans: the plans on sale. */
-    public function plans(): JsonResponse
+    /**
+     * GET /api/subscription/plans: the plans on sale, as a list in data. A plan whose
+     * trial the clinic can still take carries trial_days and upfront_paise.
+     */
+    public function plans(Request $request): JsonResponse
     {
-        $plans = SubscriptionPlan::where('is_active', true)
-            ->whereNotNull('razorpay_plan_id')
+        $clinic = $request->user()->clinic;
+
+        $plans = $this->plansOnSale()
             ->orderBy('amount')
             ->get()
-            ->map(fn (SubscriptionPlan $plan) => $plan->toApi())
+            ->map(fn (SubscriptionPlan $plan) => $plan->toApi($this->subscriptions->trialOffer($clinic, $plan)))
             ->values();
 
-        return $this->success(['plans' => $plans]);
+        return $this->success($plans);
     }
 
     /**
@@ -48,14 +52,9 @@ class SubscriptionController extends Controller
             return $denied;
         }
 
-        $validator = Validator::make($request->all(), ['plan_id' => 'required|integer']);
-        if ($validator->fails()) {
-            return $this->error('plan_id is required.');
-        }
-
-        $plan = SubscriptionPlan::where('is_active', true)->whereNotNull('razorpay_plan_id')->find((int) $request->input('plan_id'));
+        $plan = $this->findPlan($request->input('plan_id'));
         if (! $plan) {
-            return $this->error('This plan is not available.');
+            return $this->error($request->filled('plan_id') ? 'This plan is not available.' : 'plan_id is required.');
         }
 
         $current = $this->currentSubscription($user->id);
@@ -71,10 +70,17 @@ class SubscriptionController extends Controller
             return $this->error('Could not start the subscription: ' . $e->getMessage());
         }
 
+        $trial = $subscription->is_trial ? [
+            'trial_days' => $plan->trial_days,
+            'upfront_paise' => (int) round($plan->trial_fee * 100),
+            'trial_end' => $subscription->trial_end_at,
+        ] : null;
+
         return $this->success([
             'razorpay_key' => $this->razorpay->keyId(),
             'subscription_id' => $subscription->razorpay_subscription_id,
-            'plan' => $plan->toApi(),
+            'is_trial' => (bool) $subscription->is_trial,
+            'plan' => $plan->toApi($trial),
             'name' => trim($user->name . ' ' . ($user->surname ?? '')),
             'email' => $user->email,
             'contact' => $user->phoneNumber,
@@ -93,7 +99,7 @@ class SubscriptionController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'plan_id' => 'required|integer',
+            'plan_id' => 'required',
             'payment_id' => 'required|string|max:100',
             'subscription_id' => 'required|string|max:100',
             'signature' => 'required|string|max:200',
@@ -103,12 +109,15 @@ class SubscriptionController extends Controller
             return $this->error('plan_id, payment_id, subscription_id and signature are required.');
         }
 
+        // The stored subscription must be this clinic's, for this plan.
+        $plan = $this->findPlan($request->input('plan_id'), onSaleOnly: false);
         $subscription = ClinicSubscription::with('plan')
             ->where('user_id', $user->id)
+            ->where('clinic_id', $user->clinic_id)
             ->where('razorpay_subscription_id', $request->input('subscription_id'))
             ->first();
 
-        if (! $subscription || (int) $subscription->plan_id !== (int) $request->input('plan_id')) {
+        if (! $subscription || ! $plan || (int) $subscription->plan_id !== (int) $plan->id) {
             return $this->error('Subscription not found for this plan.');
         }
 
@@ -183,13 +192,35 @@ class SubscriptionController extends Controller
         return null;
     }
 
+    /** Plans on sale in the Razorpay account (test or live) whose keys are configured. */
+    private function plansOnSale()
+    {
+        return SubscriptionPlan::where('is_active', true)
+            ->whereNotNull('razorpay_plan_id')
+            ->where('razorpay_mode', $this->razorpay->mode());
+    }
+
+    /** By our numeric plan_id or by its Razorpay plan id (plan_…). */
+    private function findPlan($planId, bool $onSaleOnly = true): ?SubscriptionPlan
+    {
+        if ($planId === null || $planId === '') {
+            return null;
+        }
+
+        $query = $onSaleOnly ? $this->plansOnSale() : SubscriptionPlan::query();
+
+        return ctype_digit((string) $planId)
+            ? $query->find((int) $planId)
+            : $query->where('razorpay_plan_id', (string) $planId)->first();
+    }
+
     private function success($data, string $message = 'success'): JsonResponse
     {
-        return response()->json(['message' => $message, 'data' => $data], 200);
+        return response()->json(['success' => true, 'message' => $message, 'data' => $data], 200);
     }
 
     private function error(string $message, int $status = 400): JsonResponse
     {
-        return response()->json(['message' => $message, 'data' => ['error' => $message]], $status);
+        return response()->json(['success' => false, 'message' => $message, 'data' => ['error' => $message]], $status);
     }
 }

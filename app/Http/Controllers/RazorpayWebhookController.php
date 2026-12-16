@@ -27,7 +27,8 @@ class RazorpayWebhookController extends Controller
         $event = (string) $request->input('event');
 
         if (str_starts_with($event, 'subscription.')) {
-            $subscriptions->handleWebhook($event, (array) $request->input('payload', []));
+            // Razorpay resends an event until we answer 200; its id makes the repeat a no-op.
+            $subscriptions->handleWebhook((string) $request->header('X-Razorpay-Event-Id'), $event, (array) $request->input('payload', []));
         }
 
         return response()->json(['message' => 'ok'], 200);

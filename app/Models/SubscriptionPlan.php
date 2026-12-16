@@ -18,7 +18,10 @@ class SubscriptionPlan extends Model
         'period',
         'interval',
         'total_count',
+        'trial_days',
+        'trial_fee',
         'razorpay_plan_id',
+        'razorpay_mode',
         'is_active',
     ];
 
@@ -26,6 +29,8 @@ class SubscriptionPlan extends Model
         'amount' => 'float',
         'interval' => 'integer',
         'total_count' => 'integer',
+        'trial_days' => 'integer',
+        'trial_fee' => 'float',
         'is_active' => 'boolean',
     ];
 
@@ -64,11 +69,17 @@ class SubscriptionPlan extends Model
         };
     }
 
-    /** The plan as the apps see it. */
-    public function toApi(): array
+    /**
+     * The plan as the apps see it. With a trial offer the clinic can still take,
+     * trial_days and upfront_paise (the one-time fee, in paise) are added; a regular
+     * subscription has neither.
+     */
+    public function toApi(?array $trialOffer = null): array
     {
-        return [
+        $data = [
             'plan_id' => $this->id,
+            'razorpay_plan_id' => $this->razorpay_plan_id,
+            'name' => $this->name,
             'plan_name' => $this->name,
             'description' => $this->description,
             'amount' => $this->amount,
@@ -77,5 +88,13 @@ class SubscriptionPlan extends Model
             'interval' => $this->interval,
             'billing' => $this->billing_label,
         ];
+
+        if ($trialOffer) {
+            $data['trial_days'] = $trialOffer['trial_days'];
+            $data['upfront_paise'] = $trialOffer['upfront_paise'];
+            $data['trial_end'] = $trialOffer['trial_end']->toDateTimeString();
+        }
+
+        return $data;
     }
 }
