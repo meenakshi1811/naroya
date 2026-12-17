@@ -44,7 +44,8 @@ Route::options('/doctor/{any?}', function () {
     return response()->noContent();
 })->where('any', '.*');
 
-Route::middleware('auth:api')->group(function () {
+// clinic.subscription: self-signed-up clinics need an active subscription (see EnsureClinicSubscription).
+Route::middleware(['auth:api', 'clinic.subscription'])->group(function () {
     Route::get('/user', [App\Http\Controllers\AuthController::class, 'getUserData']);
     Route::get('/doctor/home', [App\Http\Controllers\AuthController::class, 'getHome']);
     Route::post('/doctor/all-request', [App\Http\Controllers\AuthController::class, 'getRequest']);

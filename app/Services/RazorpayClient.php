@@ -84,6 +84,14 @@ class RazorpayClient
         return $this->decode($this->http()->get(self::BASE_URL . 'payments/' . $paymentId));
     }
 
+    /** A subscription's invoices (each charge, the upfront fee included), with their payment ids. */
+    public function subscriptionInvoices(string $subscriptionId): array
+    {
+        $response = $this->http()->get(self::BASE_URL . 'invoices', ['subscription_id' => $subscriptionId, 'count' => 100]);
+
+        return $this->decode($response)['items'] ?? [];
+    }
+
     /** Stops renewing; with $atCycleEnd the paid period runs out first. */
     public function cancelSubscription(string $subscriptionId, bool $atCycleEnd = true): array
     {

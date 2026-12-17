@@ -13,10 +13,16 @@ class SubscriptionPayment extends Model
         'currency',
         'status',
         'paid_at',
+        'period_start',
+        'period_end',
+        'is_trial',
     ];
 
     protected $casts = [
         'amount' => 'float',
         'paid_at' => 'datetime',
+        'period_start' => 'datetime',
+        'period_end' => 'datetime',
+        'is_trial' => 'boolean',
     ];
 }

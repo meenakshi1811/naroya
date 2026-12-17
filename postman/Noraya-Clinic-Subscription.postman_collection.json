@@ -1,0 +1,179 @@
+{
+  "info": {
+    "name": "Noraya – Clinic sign-up & subscription",
+    "description": "Clinic owner sign-up and the auto-renewing Razorpay subscription (30-day trial with an upfront fee).\n\nSet the collection variables base_url and, after sign-up step 1 or /login, token. Flow: Sign up → Add clinic → Plans → Create → (Razorpay checkout in the app) → Verify → Details.\n\nErrors return {\"success\": false, \"code\": \"…\", \"message\": \"…\"}. Verify failures also return a reference for support and the current subscription in data.\n\nA clinic that signed up itself can use the other doctor-app APIs only while its subscription is active; otherwise they answer 403 with code subscription_inactive.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://app.noraya.in/api" },
+    { "key": "token", "value": "" },
+    { "key": "plan_id", "value": "1" },
+    { "key": "subscription_id", "value": "sub_xxxxxxxxxxxxxx" },
+    { "key": "payment_id", "value": "pay_xxxxxxxxxxxxxx" },
+    { "key": "signature", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Sign up – account",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/clinic/signup",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"first_name\": \"Ravi\",\n  \"surname\": \"Sharma\",\n  \"email\": \"ravi@gmail.com\",\n  \"country_code\": \"+91\",\n  \"mobile\": \"9876543210\",\n  \"password\": \"Secret@123\"\n}"
+        },
+        "description": "Creates an approved doctor and logs them in. Email must be Gmail, Yahoo, Outlook or Hotmail. Save data.access_token as token."
+      },
+      "response": [
+        {
+          "name": "Account created",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"message\": \"Account created. Now add your clinic details.\",\n  \"data\": {\n    \"user\": { \"id\": 51, \"first_name\": \"Ravi\", \"surname\": \"Sharma\", \"email\": \"ravi@gmail.com\", \"country_code\": \"+91\", \"mobile\": \"9876543210\" },\n    \"role\": \"doctor\",\n    \"clinic_id\": null,\n    \"next_step\": \"clinic_details\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 31536000,\n    \"access_token\": \"<token>\",\n    \"refresh_token\": \"<refresh token>\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "2. Sign up – clinic",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/clinic/signup/clinic",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "clinic_name", "value": "Sharma Clinic", "type": "text" },
+            { "key": "address", "value": "12 MG Road", "type": "text" },
+            { "key": "state_id", "value": "1", "type": "text" },
+            { "key": "city_id", "value": "2", "type": "text" },
+            { "key": "pincode", "value": "411001", "type": "text" },
+            { "key": "speciality_id", "value": "2", "type": "text" },
+            { "key": "qualification", "value": "MBBS, MD", "type": "text" },
+            { "key": "terms_accepted", "value": "1", "type": "text" },
+            { "key": "clinic_photo", "type": "file", "src": [], "disabled": true }
+          ]
+        },
+        "description": "Multipart. clinic_photo is optional (image, up to 5 MB). The city must belong to the state."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Plans",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/subscription/plans",
+        "description": "No body. trial_days, upfront_paise and trial_end appear only while the clinic can still take the trial (never paid, within sign-up + trial days)."
+      },
+      "response": [
+        {
+          "name": "Plans with trial",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": [\n    { \"plan_id\": 1, \"razorpay_plan_id\": \"plan_UD0JjfWzE3eKZv\", \"name\": \"Clinic Queue Monthly\", \"plan_name\": \"Clinic Queue Monthly\", \"description\": null, \"amount\": 999, \"currency\": \"INR\", \"period\": \"monthly\", \"interval\": 1, \"billing\": \"Every month\", \"trial_days\": 30, \"upfront_paise\": 19900, \"trial_end\": \"2027-01-16T05:01:49Z\" },\n    { \"plan_id\": 2, \"razorpay_plan_id\": \"plan_UD0Jk1hA1l6p4k\", \"name\": \"Clinic Queue Yearly\", \"plan_name\": \"Clinic Queue Yearly\", \"description\": null, \"amount\": 9999, \"currency\": \"INR\", \"period\": \"yearly\", \"interval\": 1, \"billing\": \"Every year\", \"trial_days\": 30, \"upfront_paise\": 19900, \"trial_end\": \"2027-01-16T05:01:49Z\" }\n  ]\n}"
+        }
+      ]
+    },
+    {
+      "name": "4. Create subscription",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/subscription/create",
+        "body": { "mode": "raw", "raw": "{\n  \"plan_id\": {{plan_id}}\n}" },
+        "description": "plan_id may be our id or the Razorpay plan id. A retry returns the same payable subscription. Open Razorpay checkout with data.razorpay_key and data.subscription_id (not order_id). 409 already_subscribed while a subscription is active; 409 verification_pending while the last payment is being confirmed."
+      },
+      "response": [
+        {
+          "name": "Created (trial)",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Subscription created. Open Razorpay checkout with this subscription_id.\",\n  \"data\": {\n    \"razorpay_key\": \"rzp_test_xxxxxxxxxxxx\",\n    \"subscription_id\": \"sub_UD104W8CXJgNWw\",\n    \"local_subscription_id\": 1,\n    \"is_trial\": true,\n    \"plan\": { \"plan_id\": 1, \"name\": \"Clinic Queue Monthly\", \"amount\": 999, \"currency\": \"INR\", \"billing\": \"Every month\", \"trial_days\": 30, \"upfront_paise\": 19900, \"trial_end\": \"2027-01-16T05:01:49Z\" },\n    \"name\": \"Ravi Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"contact\": \"+919876543210\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "5. Verify payment",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/subscription/verify",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"plan_id\": {{plan_id}},\n  \"subscription_id\": \"{{subscription_id}}\",\n  \"payment_id\": \"{{payment_id}}\",\n  \"signature\": \"{{signature}}\"\n}"
+        },
+        "description": "Send checkout's razorpay_subscription_id, razorpay_payment_id and razorpay_signature unchanged. The signature must be HMAC-SHA256 of payment_id|subscription_id with the key secret; then Razorpay must show the payment on this subscription's invoice, captured, for the expected amount (19900 paise for the trial fee), with the mandate authenticated. Repeating a verified request returns the same result.\n\nFailure codes: validation_failed (422), subscription_not_found (404), signature_mismatch (422), payment_mismatch (422), payment_not_captured (422), amount_mismatch (422), mandate_pending (409), provider_unavailable (503). After signature_mismatch, mandate_pending or provider_unavailable the subscription stays verification_status=submitted and the server confirms it with Razorpay within ~10 minutes, so poll Details."
+      },
+      "response": [
+        {
+          "name": "Verified (trial)",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Payment verified. Your subscription is active.\",\n  \"data\": {\n    \"user_id\": 51, \"clinic_id\": 10, \"subscription_id\": 1, \"razorpay_subscription_id\": \"sub_UD104W8CXJgNWw\", \"razorpay_key\": \"rzp_test_xxxxxxxxxxxx\",\n    \"plan_id\": 1, \"plan_name\": \"Clinic Queue Monthly\", \"amount\": 999, \"currency\": \"INR\",\n    \"status\": \"authenticated\", \"payment_status\": \"paid\", \"verification_status\": \"verified\", \"can_resume_checkout\": false,\n    \"is_active\": 1, \"is_trial\": true, \"auto_renew\": true,\n    \"start_date\": \"2026-12-17T05:01:49Z\", \"trial_end\": \"2027-01-16T05:01:49Z\", \"end_date\": \"2027-01-16T05:01:49Z\", \"remaining_days\": 30,\n    \"history\": [ { \"subscription_id\": 1, \"razorpay_subscription_id\": \"sub_UD104W8CXJgNWw\", \"plan_name\": \"Clinic Queue Monthly\", \"payment_id\": \"pay_UD1HITaZalqCEH\", \"amount\": 199, \"currency\": \"INR\", \"paid_at\": \"2026-12-17T05:05:12Z\", \"start_date\": \"2026-12-17T05:01:49Z\", \"end_date\": \"2027-01-16T05:01:49Z\", \"is_trial\": true, \"trial_end\": \"2027-01-16T05:01:49Z\" } ]\n  }\n}"
+        },
+        {
+          "name": "Signature mismatch",
+          "status": "Unprocessable Entity",
+          "code": 422,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": false,\n  \"code\": \"signature_mismatch\",\n  \"message\": \"Payment verification failed: the signature does not match this payment and subscription. If money was deducted it will be confirmed with Razorpay automatically.\",\n  \"reference\": \"3f1c2b8e-1d2a-4c55-9a51-0d2e6b0c7f10\",\n  \"data\": { \"subscription_id\": 1, \"status\": \"created\", \"payment_status\": \"pending\", \"verification_status\": \"submitted\", \"can_resume_checkout\": false, \"is_active\": 0, \"history\": [] }\n}"
+        }
+      ]
+    },
+    {
+      "name": "6. Subscription details",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{base_url}}/subscription/details",
+        "description": "No body. data is null before the first subscription. verification_status: unsubmitted (checkout not done; can_resume_checkout true while still payable), submitted (being confirmed), verified, expired. status becomes expired and is_active 0 after access ends. history has one entry per paid period (trial and each renewal), newest first. Dates are ISO 8601 UTC."
+      },
+      "response": [
+        {
+          "name": "Before purchase",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"message\": \"No subscription yet.\",\n  \"data\": null\n}"
+        }
+      ]
+    },
+    {
+      "name": "7. Cancel auto-pay",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/subscription/cancel",
+        "body": { "mode": "raw", "raw": "{}" },
+        "description": "Cancels at the end of the current cycle in Razorpay; auto_renew becomes false and access stays until end_date. To subscribe again after it ends, use Create (a new mandate)."
+      },
+      "response": []
+    },
+    {
+      "name": "Razorpay webhook (server to server)",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Razorpay-Signature", "value": "<HMAC-SHA256 of the raw body with RAZORPAY_WEBHOOK_SECRET>" },
+          { "key": "X-Razorpay-Event-Id", "value": "evt_xxxxxxxxxxxx" }
+        ],
+        "url": "{{base_url}}/razorpay/webhook",
+        "body": { "mode": "raw", "raw": "{\n  \"event\": \"subscription.charged\",\n  \"payload\": { \"subscription\": { \"entity\": { \"id\": \"sub_xxxxxxxxxxxxxx\", \"status\": \"active\", \"current_start\": 1768540909, \"current_end\": 1771219309 } }, \"payment\": { \"entity\": { \"id\": \"pay_xxxxxxxxxxxxxx\", \"amount\": 99900, \"currency\": \"INR\" } } }\n}" },
+        "description": "Called by Razorpay, not the app. Configure in Razorpay Dashboard → Webhooks with the subscription.* events. Each event id is applied once."
+      },
+      "response": []
+    }
+  ]
+}

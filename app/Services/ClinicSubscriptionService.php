@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\SubscriptionVerificationException;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\SubscriptionPayment;
@@ -14,8 +15,8 @@ use RuntimeException;
 
 /**
  * Auto-renewing clinic subscriptions on Razorpay. The app opens checkout for a
- * subscription we create here; the first payment is confirmed by the app (signature,
- * then Razorpay's own payment and mandate status) and every renewal arrives by webhook.
+ * subscription we create here and reports the result to verify(); renewals arrive by
+ * webhook; reconcile() re-reads a subscription from Razorpay for anything missed.
  *
  * Trial: a plan with trial days lets a clinic that has never subscribed start billing
  * only at sign-up + trial days (Razorpay start_at), paying the plan's trial fee now
@@ -26,7 +27,7 @@ class ClinicSubscriptionService
     /** Razorpay statuses after which the subscription no longer renews. */
     private const FINAL_STATUSES = ['halted', 'cancelled', 'completed', 'expired'];
 
-    /** A subscription in one of these has its mandate set up and the first payment taken. */
+    /** A subscription in one of these has its mandate set up. */
     private const CONFIRMED_STATUSES = ['authenticated', 'active'];
 
     public function __construct(private RazorpayClient $razorpay)
@@ -63,7 +64,7 @@ class ClinicSubscriptionService
 
     /**
      * The Razorpay subscription the app opens checkout with. One at a time per clinic: a
-     * retry gets the same pending subscription back instead of a second one.
+     * retry gets the same payable subscription back instead of a second one.
      */
     public function start(User $user, SubscriptionPlan $plan): ClinicSubscription
     {
@@ -103,8 +104,10 @@ class ClinicSubscriptionService
                 'clinic_id' => $clinic->id,
                 'plan_id' => $plan->id,
                 'razorpay_subscription_id' => $remote['id'],
+                'razorpay_mode' => $this->razorpay->mode(),
                 'status' => $remote['status'] ?? 'created',
                 'payment_status' => 'pending',
+                'verification_status' => 'unsubmitted',
                 'amount' => $plan->amount,
                 'currency' => $plan->currency,
                 'auto_renew' => true,
@@ -115,44 +118,69 @@ class ClinicSubscriptionService
     }
 
     /**
-     * The app's confirmation after checkout. The signature proves the checkout came from
-     * Razorpay; access starts only once Razorpay itself reports the payment taken and the
-     * subscription's mandate set up.
+     * The app's report after checkout. The signature must match payment_id|subscription_id
+     * with our key secret; then Razorpay itself must show this payment on one of this
+     * subscription's invoices, captured, for the expected amount, with the mandate set up.
+     * A repeat of an already verified payment returns the same result. Throws
+     * SubscriptionVerificationException with a reason code otherwise; the subscription is
+     * then left "submitted" so reconcile() can finish it once Razorpay confirms.
      */
-    public function confirmPayment(ClinicSubscription $subscription, string $paymentId, string $signature): ClinicSubscription
+    public function verify(ClinicSubscription $subscription, string $paymentId, string $signature): ClinicSubscription
     {
-        if (! $this->razorpay->isValidPaymentSignature($paymentId, $subscription->razorpay_subscription_id, $signature)) {
-            throw new RuntimeException('Payment could not be verified. Please contact support if money was deducted.');
-        }
-
-        try {
-            $payment = $this->razorpay->fetchPayment($paymentId);
-            $remote = $this->razorpay->fetchSubscription($subscription->razorpay_subscription_id);
-        } catch (RuntimeException $e) {
-            report($e);
-            throw new RuntimeException('Could not confirm the payment with Razorpay right now. Please try again in a minute.');
-        }
-
-        if (! in_array($payment['status'] ?? null, ['captured', 'authorized'], true)) {
-            throw new RuntimeException('Razorpay has not completed this payment (status: ' . ($payment['status'] ?? 'unknown') . ').');
-        }
-
-        if (! in_array($remote['status'] ?? null, self::CONFIRMED_STATUSES, true)) {
-            throw new RuntimeException('The subscription mandate is not set up yet (status: ' . ($remote['status'] ?? 'unknown') . '). Please try again in a minute.');
-        }
-
-        return DB::transaction(function () use ($subscription, $paymentId, $payment, $remote) {
-            $this->recordPayment(
-                $subscription,
-                $paymentId,
-                isset($payment['amount']) ? $payment['amount'] / 100 : $subscription->amount,
-                $payment['currency'] ?? $subscription->currency,
-                isset($payment['created_at']) ? Carbon::createFromTimestamp($payment['created_at']) : Carbon::now()
-            );
-            $this->sync($subscription, $remote);
-
+        if ($subscription->verification_status === 'verified' && $subscription->payments()->where('razorpay_payment_id', $paymentId)->exists()) {
             return $subscription->fresh(['plan']);
+        }
+
+        if ($subscription->verification_status === 'unsubmitted') {
+            $subscription->verification_status = 'submitted';
+            $subscription->save();
+        }
+
+        if (! $this->razorpay->isValidPaymentSignature($paymentId, $subscription->razorpay_subscription_id, $signature)) {
+            throw new SubscriptionVerificationException(
+                'signature_mismatch',
+                'Payment verification failed: the signature does not match this payment and subscription. If money was deducted it will be confirmed with Razorpay automatically.'
+            );
+        }
+
+        $this->confirmWithRazorpay($subscription, $paymentId);
+
+        return $subscription->fresh(['plan']);
+    }
+
+    /**
+     * Re-reads a subscription from Razorpay (no app input): records any paid invoice we
+     * don't have yet and copies the status and dates. For the scheduled job, the
+     * subscriptions:reconcile command and missed webhooks.
+     *
+     * @return bool whether anything changed
+     */
+    public function reconcile(ClinicSubscription $subscription): bool
+    {
+        $before = [$subscription->status, $subscription->payment_status, $subscription->verification_status, $subscription->end_date?->timestamp];
+
+        $remote = $this->razorpay->fetchSubscription($subscription->razorpay_subscription_id);
+        $paid = collect($this->razorpay->subscriptionInvoices($subscription->razorpay_subscription_id))
+            ->where('status', 'paid')
+            ->filter(fn ($invoice) => ! empty($invoice['payment_id']))
+            ->sortBy('paid_at');
+
+        DB::transaction(function () use ($subscription, $remote, $paid) {
+            foreach ($paid as $invoice) {
+                $this->recordPayment($subscription, $invoice['payment_id'], $invoice['amount'] / 100, $invoice['currency'] ?? 'INR',
+                    Carbon::createFromTimestamp($invoice['paid_at'] ?? time()), $this->periodFor($subscription, $remote, $invoice));
+            }
+
+            if ($paid->isNotEmpty() && in_array($remote['status'] ?? null, self::CONFIRMED_STATUSES, true)) {
+                $subscription->verification_status = 'verified';
+            }
+
+            $this->sync($subscription, $remote);
         });
+
+        $subscription->refresh();
+
+        return $before !== [$subscription->status, $subscription->payment_status, $subscription->verification_status, $subscription->end_date?->timestamp];
     }
 
     /** Stops auto-renewal; the paid period (or trial) runs to its end date. */
@@ -200,8 +228,10 @@ class ClinicSubscriptionService
                     $payment['id'],
                     isset($payment['amount']) ? $payment['amount'] / 100 : $subscription->amount,
                     $payment['currency'] ?? $subscription->currency,
-                    isset($payment['created_at']) ? Carbon::createFromTimestamp($payment['created_at']) : Carbon::now()
+                    isset($payment['created_at']) ? Carbon::createFromTimestamp($payment['created_at']) : Carbon::now(),
+                    $this->periodFor($subscription, $remote, null)
                 );
+                $subscription->verification_status = 'verified';
             }
 
             if (in_array($event, ['subscription.pending', 'subscription.halted'], true)) {
@@ -212,9 +242,75 @@ class ClinicSubscriptionService
         });
     }
 
-    /** Records a payment once and marks the subscription paid. */
-    private function recordPayment(ClinicSubscription $subscription, string $paymentId, float $amount, string $currency, Carbon $paidAt): void
+    /**
+     * Razorpay's word on the payment the app reported: it must be on one of this
+     * subscription's paid invoices, captured, in INR, for the expected amount (the trial
+     * fee for a trial, else the plan price), with the subscription's mandate set up.
+     */
+    private function confirmWithRazorpay(ClinicSubscription $subscription, string $paymentId): void
     {
+        try {
+            $remote = $this->razorpay->fetchSubscription($subscription->razorpay_subscription_id);
+            $invoice = collect($this->razorpay->subscriptionInvoices($subscription->razorpay_subscription_id))->firstWhere('payment_id', $paymentId);
+            $payment = $this->razorpay->fetchPayment($paymentId);
+        } catch (RuntimeException $e) {
+            report($e);
+            throw new SubscriptionVerificationException('provider_unavailable', 'Could not reach Razorpay to confirm the payment. It will be confirmed automatically; please check again in a few minutes.', 503);
+        }
+
+        if (! $invoice) {
+            throw new SubscriptionVerificationException('payment_mismatch', 'This payment does not belong to this subscription.');
+        }
+
+        if (! in_array($payment['status'] ?? null, ['captured', 'authorized'], true)) {
+            throw new SubscriptionVerificationException('payment_not_captured', 'Razorpay has not completed this payment yet (status: ' . ($payment['status'] ?? 'unknown') . ').');
+        }
+
+        $expected = $subscription->is_trial ? (int) round($subscription->plan->trial_fee * 100) : (int) round($subscription->amount * 100);
+        if (($payment['currency'] ?? 'INR') !== 'INR' || (int) ($payment['amount'] ?? 0) !== $expected) {
+            throw new SubscriptionVerificationException('amount_mismatch', 'The payment amount does not match this plan.');
+        }
+
+        if (! in_array($remote['status'] ?? null, self::CONFIRMED_STATUSES, true)) {
+            throw new SubscriptionVerificationException('mandate_pending', 'The auto-pay mandate is not set up yet (status: ' . ($remote['status'] ?? 'unknown') . '). It will be confirmed automatically.', 409);
+        }
+
+        DB::transaction(function () use ($subscription, $paymentId, $payment, $remote, $invoice) {
+            $this->recordPayment($subscription, $paymentId, $payment['amount'] / 100, $payment['currency'] ?? 'INR',
+                isset($payment['created_at']) ? Carbon::createFromTimestamp($payment['created_at']) : Carbon::now(),
+                $this->periodFor($subscription, $remote, $invoice));
+            $subscription->verification_status = 'verified';
+            $this->sync($subscription, $remote);
+        });
+    }
+
+    /**
+     * The access period a payment pays for: the trial (now → trial end) for the upfront
+     * fee, else Razorpay's billing period for that invoice or the current one.
+     *
+     * @return array{0: ?Carbon, 1: ?Carbon, 2: bool} [start, end, is_trial]
+     */
+    private function periodFor(ClinicSubscription $subscription, array $remote, ?array $invoice): array
+    {
+        $isUpfront = $subscription->is_trial && $subscription->trial_end_at
+            && ($invoice === null ? empty($remote['current_start']) : empty($invoice['billing_start']));
+
+        if ($isUpfront) {
+            return [$subscription->start_date, $subscription->trial_end_at, true]; // no start yet: recordPayment uses the payment time
+        }
+
+        $start = $invoice['billing_start'] ?? $remote['current_start'] ?? null;
+        $end = $invoice['billing_end'] ?? $remote['current_end'] ?? null;
+
+        return [$start ? Carbon::createFromTimestamp($start) : null, $end ? Carbon::createFromTimestamp($end) : null, false];
+    }
+
+    /** Records a payment once (the webhook, verify and reconcile can all see it) and marks the subscription paid. */
+    private function recordPayment(ClinicSubscription $subscription, string $paymentId, float $amount, string $currency, Carbon $paidAt, array $period): void
+    {
+        [$periodStart, $periodEnd, $isTrial] = $period;
+        $periodStart = $periodStart ?? $paidAt;
+
         SubscriptionPayment::firstOrCreate(
             ['razorpay_payment_id' => $paymentId],
             [
@@ -223,11 +319,15 @@ class ClinicSubscriptionService
                 'currency' => $currency,
                 'status' => 'captured',
                 'paid_at' => $paidAt,
+                'period_start' => $periodStart,
+                'period_end' => $periodEnd,
+                'is_trial' => $isTrial,
             ]
         );
 
         $subscription->payment_status = 'paid';
         $subscription->last_payment_id = $paymentId;
+        $subscription->start_date = $subscription->start_date ?? $periodStart; // access starts when first paid, even if confirmed later
     }
 
     /**

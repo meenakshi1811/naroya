@@ -14,6 +14,7 @@ class Kernel extends ConsoleKernel
     {
         $schedule->command('meeting:reminder')->everyMinute();
         $schedule->command('clinic:token-reminders')->everyMinute()->withoutOverlapping(5);
+        $schedule->command('subscriptions:reconcile')->everyTenMinutes()->withoutOverlapping(15);
         $schedule->command('appointment:review-reminder')->everyMinute(); 
         $schedule->command('reset:bookcount')->daily();
     }

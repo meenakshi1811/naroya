@@ -92,7 +92,7 @@ class SubscriptionPlan extends Model
         if ($trialOffer) {
             $data['trial_days'] = $trialOffer['trial_days'];
             $data['upfront_paise'] = $trialOffer['upfront_paise'];
-            $data['trial_end'] = $trialOffer['trial_end']->toDateTimeString();
+            $data['trial_end'] = ClinicSubscription::iso($trialOffer['trial_end']);
         }
 
         return $data;

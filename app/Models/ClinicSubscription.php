@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,8 +15,10 @@ class ClinicSubscription extends Model
         'clinic_id',
         'plan_id',
         'razorpay_subscription_id',
+        'razorpay_mode',
         'status',
         'payment_status',
+        'verification_status',
         'amount',
         'currency',
         'start_date',
@@ -48,14 +51,20 @@ class ClinicSubscription extends Model
     }
 
     /**
-     * Paid and inside the paid period. A subscription cancelled at cycle end stays
-     * active until its end date.
+     * Paid and inside the paid period (or trial). A subscription cancelled at cycle end
+     * stays active until its end date.
      */
     public function isActive(): bool
     {
         return $this->payment_status === 'paid'
             && $this->end_date !== null
             && $this->end_date->isFuture();
+    }
+
+    /** Was paid for, and the paid period (or trial) is over. */
+    public function isExpired(): bool
+    {
+        return $this->payment_status !== 'pending' && $this->end_date !== null && ! $this->end_date->isFuture();
     }
 
     /**
@@ -76,28 +85,54 @@ class ClinicSubscription extends Model
         return (int) ceil(Carbon::now()->diffInSeconds($this->end_date) / 86400);
     }
 
-    /** The "Get User Subscription Details" shape. */
-    public function toApi(): array
+    /** unsubmitted, submitted, verified or expired (see the app's state table). */
+    public function verificationState(): string
+    {
+        return $this->isExpired() ? 'expired' : ($this->verification_status ?: 'unsubmitted');
+    }
+
+    /** Checkout can be opened again for this subscription: created, nothing reported yet. */
+    public function canResumeCheckout(): bool
+    {
+        return $this->status === 'created'
+            && $this->payment_status === 'pending'
+            && $this->verificationState() === 'unsubmitted'
+            && ($this->trial_end_at === null || $this->trial_end_at->isAfter(Carbon::now()->addHour()));
+    }
+
+    /**
+     * The "Get User Subscription Details" shape. Dates are ISO 8601 in UTC; during a trial
+     * end_date is the trial's end, when the first regular charge is due.
+     */
+    public function toApi(?string $razorpayKey = null, array $history = []): array
     {
         return [
-            'subscription_id' => $this->id,
-            'razorpay_subscription_id' => $this->razorpay_subscription_id,
             'user_id' => (int) $this->user_id,
             'clinic_id' => $this->clinic_id ? (int) $this->clinic_id : null,
+            'subscription_id' => $this->id,
+            'razorpay_subscription_id' => $this->razorpay_subscription_id,
+            'razorpay_key' => $razorpayKey,
             'plan_id' => (int) $this->plan_id,
             'plan_name' => $this->plan?->name,
             'amount' => $this->amount,
             'currency' => $this->currency,
-            'start_date' => $this->start_date?->toDateTimeString(),
-            'end_date' => $this->end_date?->toDateTimeString(),
-            'remaining_days' => $this->remainingDays(),
-            'status' => $this->status,
-            'is_active' => $this->isActive() ? 1 : 0,
-            'auto_renew' => (bool) $this->auto_renew,
+            'status' => $this->isExpired() ? 'expired' : $this->status,
             'payment_status' => $this->payment_status,
-            // During a trial end_date is the trial's end, when the first regular charge is due.
+            'verification_status' => $this->verificationState(),
+            'can_resume_checkout' => $this->canResumeCheckout(),
+            'is_active' => $this->isActive() ? 1 : 0,
             'is_trial' => $this->isInTrial(),
-            'trial_end' => $this->trial_end_at?->toDateTimeString(),
+            'auto_renew' => (bool) $this->auto_renew,
+            'start_date' => self::iso($this->start_date),
+            'trial_end' => self::iso($this->trial_end_at),
+            'end_date' => self::iso($this->end_date),
+            'remaining_days' => $this->remainingDays(),
+            'history' => $history,
         ];
+    }
+
+    public static function iso(?CarbonInterface $date): ?string
+    {
+        return $date?->copy()->utc()->format('Y-m-d\TH:i:s\Z');
     }
 }
