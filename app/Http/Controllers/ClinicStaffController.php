@@ -6,6 +6,7 @@ use App\Mail\ClinicEmployeeCredentialsMail;
 use App\Models\Clinic;
 use App\Models\GeneralSetting;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -44,8 +45,11 @@ class ClinicStaffController extends Controller
                 'city_name' => $clinic->cityRel?->name,
                 'state_name' => $clinic->stateRel?->name,
                 'description' => $clinic->description,
-                'clinic_time' => $clinic->timing_labels,
-                'timings' => $clinic->timings ?? [],
+                'status' => $clinic->is_active ? 1 : 0,
+                'clinic_time' => $clinic->timing_labels, // today's hours
+                'timings' => $clinic->sessionsOn(Carbon::today()) ?? [],
+                'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                'weekly_timings' => $clinic->weeklyTimingsForApi(),
                 'max_tokens' => $clinic->max_tokens,
             ],
             'doctors' => $doctors,

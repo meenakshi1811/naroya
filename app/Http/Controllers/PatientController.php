@@ -1509,8 +1509,10 @@ class PatientController extends Controller
                     'city_name' => $clinic->cityRel?->name,
                     'state_name' => $clinic->stateRel?->name,
                     'phone' => $clinic->phone,
-                    'clinic_time' => $clinicTime,
-                    'timings' => $clinic->timings ?? [],
+                    'clinic_time' => $clinicTime, // today's hours
+                    'timings' => $clinic->sessionsOn(Carbon::today()) ?? [],
+                    'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                    'weekly_timings' => $clinic->weeklyTimingsForApi(),
                 ],
                 'doctors' => $doctors,
             ],

@@ -89,12 +89,12 @@
                 <div class="cm-hero-stat-value">{{ $employeeCount }}</div>
             </div>
             <div>
-                <div class="cm-stat-label">Clinic hours</div>
+                <div class="cm-stat-label">Hours today</div>
                 <div class="cm-hero-stat-text">
                     @forelse($clinic->timing_labels as $label)
                         <div>{{ $label }}</div>
                     @empty
-                        <span class="cm-muted">Not set</span>
+                        <span class="cm-muted">{{ $clinic->isClosedOn(now()) ? 'Holiday' : 'Not set' }}</span>
                     @endforelse
                 </div>
             </div>
@@ -111,6 +111,29 @@
         </div>
     </div>
 
+    @if($weekly = $clinic->weeklyTimingsForApi())
+        <div class="cm-card mb-4">
+            <div class="cm-card-header">
+                <div>
+                    <h2 class="cm-card-title">Weekly hours</h2>
+                    <p class="cm-card-subtitle">Patients can't book tokens on a holiday.</p>
+                </div>
+                <div class="cm-header-actions">
+                    <a href="{{ route('admin.clinic.edit', $clinic) }}" class="btn btn-light btn-sm"><i class="bi bi-pencil me-1"></i> Edit hours</a>
+                </div>
+            </div>
+            <div class="cm-card-body pt-0">
+                <dl class="cm-week-list">
+                    @foreach($weekly as $day)
+                        @php $isToday = $day['day'] === strtolower(now()->englishDayOfWeek); @endphp
+                        <dt class="{{ $isToday ? 'is-today' : '' }}">{{ ucfirst($day['day']) }}@if($isToday) <span class="cm-small">(today)</span>@endif</dt>
+                        <dd class="{{ $day['is_holiday'] ? 'cm-muted' : '' }}">{{ $day['label'] }}</dd>
+                    @endforeach
+                </dl>
+            </div>
+        </div>
+
+    @endif
     <div class="cm-card">
         <div class="cm-card-header">
             <div>
@@ -188,7 +211,13 @@
                                         </span>
                                         <div style="min-width: 0;">
                                             <a href="{{ route('admin.clinic.members.edit', [$clinic, $member]) }}" class="cm-identity-name">{{ $memberName }}</a>
+                                            @if((int) $clinic->owner_id === (int) $member->id)
+                                                <span class="badge text-bg-light border ms-1">Owner</span>
+                                            @endif
                                             <div class="cm-identity-meta">{{ $member->email }}</div>
+                                            @if($member->localization_id && isset($languageNames[$member->localization_id]))
+                                                <div class="cm-identity-meta"><i class="bi bi-translate me-1"></i>App language: {{ $languageNames[$member->localization_id] }}</div>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>

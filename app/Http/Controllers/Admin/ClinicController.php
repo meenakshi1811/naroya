@@ -7,14 +7,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicTokenQueue;
+use App\Models\Language;
 use App\Models\User;
+use App\Support\ClinicHours;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 class ClinicController extends Controller
 {
@@ -93,15 +94,18 @@ class ClinicController extends Controller
             ->orderBy('name')
             ->get([
                 'id', 'name', 'surname', 'email', 'phoneNumber', 'role', 'category',
-                'varSpeciality', 'varProfile', 'chrApproval', 'clinic_id', 'created_at',
+                'varSpeciality', 'varProfile', 'chrApproval', 'clinic_id', 'created_at', 'localization_id',
             ]);
+
+        // The app language each member chose (English, Hindi, ...).
+        $languageNames = Language::withTrashed()->whereIn('id', $members->pluck('localization_id')->filter()->unique())->pluck('language_name', 'id');
 
         $availableDoctors = User::doctors()
             ->whereNull('clinic_id')
             ->orderBy('name')
             ->get(['id', 'name', 'surname', 'email', 'chrApproval', 'varProfile']);
 
-        return view('admin.clinics.show', compact('clinic', 'members', 'availableDoctors'));
+        return view('admin.clinics.show', compact('clinic', 'members', 'availableDoctors', 'languageNames'));
     }
 
     /**
@@ -229,18 +233,13 @@ class ClinicController extends Controller
             'state' => 'nullable|integer|exists:states,id',
             'city_id' => ['nullable', 'integer', $this->cityInSelectedStateRule($request)],
             'postal_code' => 'nullable|string|max:20',
-            'timings' => 'nullable|array|max:6',
-            'timings.*.start' => 'nullable|date_format:H:i',
-            'timings.*.end' => 'nullable|date_format:H:i',
+            'weekly_timings' => 'nullable|array',
             'max_tokens' => 'nullable|integer|min:1|max:1000',
             'description' => 'nullable|string|max:2000',
             'logo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ], [
             'city_id.exists' => 'The selected city does not belong to the selected state.',
             'logo.max' => 'The logo must not be larger than 2 MB.',
-            'timings.max' => 'A clinic can have at most 6 sessions a day.',
-            'timings.*.start.date_format' => 'Enter a valid start time.',
-            'timings.*.end.date_format' => 'Enter a valid end time.',
         ], [
             'name' => 'clinic name',
             'registration_no' => 'registration number',
@@ -248,57 +247,11 @@ class ClinicController extends Controller
             'max_tokens' => 'max tokens',
         ]);
 
-        $validated['timings'] = $this->normalizeTimings($validated['timings'] ?? []);
+        // Per day; a day with no session is a holiday. Throws with weekly_timings.<day> errors.
+        $validated['weekly_timings'] = ClinicHours::normalize($request->input('weekly_timings'), 'weekly_timings');
+        $validated['timings'] = null; // the old daily sessions; weekly hours replace them
 
         return $validated;
-    }
-
-    /**
-     * Drops blank rows, checks each session ends after it starts and that
-     * sessions don't overlap, and returns them sorted by start time.
-     */
-    private function normalizeTimings(array $sessions): ?array
-    {
-        $errors = [];
-        $clean = [];
-
-        foreach ($sessions as $index => $session) {
-            $start = $session['start'] ?? null;
-            $end = $session['end'] ?? null;
-
-            if (! $start && ! $end) {
-                continue;
-            }
-
-            if (! $start || ! $end) {
-                $errors["timings.$index." . ($start ? 'end' : 'start')] = 'Enter both a start and an end time for this session.';
-                continue;
-            }
-
-            // H:i strings compare correctly as text.
-            if ($end <= $start) {
-                $errors["timings.$index.end"] = 'The session must end after it starts.';
-                continue;
-            }
-
-            $clean[] = ['index' => $index, 'start' => $start, 'end' => $end];
-        }
-
-        usort($clean, fn ($a, $b) => strcmp($a['start'], $b['start']));
-
-        for ($i = 1; $i < count($clean); $i++) {
-            if ($clean[$i]['start'] < $clean[$i - 1]['end']) {
-                $errors["timings.{$clean[$i]['index']}.start"] = 'This session overlaps another session.';
-            }
-        }
-
-        if ($errors) {
-            throw ValidationException::withMessages($errors);
-        }
-
-        return $clean
-            ? array_map(fn ($session) => ['start' => $session['start'], 'end' => $session['end']], $clean)
-            : null;
     }
 
     private function selectedDate(?string $input): Carbon

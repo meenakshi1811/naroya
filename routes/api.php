@@ -69,6 +69,10 @@ Route::middleware(['auth:api', 'clinic.subscription'])->group(function () {
     Route::get('/my-clinic', [App\Http\Controllers\ClinicStaffController::class, 'clinic']);
     // Clinic sign-up step 2 and the clinic owner's subscription
     Route::post('/clinic/signup/clinic', [App\Http\Controllers\ClinicSignupController::class, 'clinic']);
+    Route::get('/clinic/profile', [App\Http\Controllers\ClinicSignupController::class, 'profile']); // sign-up step-1 fields
+    Route::post('/clinic/profile/update', [App\Http\Controllers\ClinicSignupController::class, 'updateProfile']);
+    Route::get('/clinic/details', [App\Http\Controllers\ClinicSignupController::class, 'details']);
+    Route::post('/clinic/update', [App\Http\Controllers\ClinicSignupController::class, 'update']); // owner edits step-2 fields
     Route::get('/subscription/plans', [App\Http\Controllers\SubscriptionController::class, 'plans']);
     Route::post('/subscription/create', [App\Http\Controllers\SubscriptionController::class, 'create']);
     Route::post('/subscription/verify', [App\Http\Controllers\SubscriptionController::class, 'verify']);

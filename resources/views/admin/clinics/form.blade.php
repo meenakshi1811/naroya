@@ -7,9 +7,9 @@
     $logoUrl = $clinic->logo_url;
     $selectedState = old('state', $clinic->state);
     $selectedCity = old('city_id', $clinic->city_id);
-    // Start with one empty session so the inputs are visible; blank rows are ignored on save.
-    $sessionRows = old('timings', $clinic->timings ?? []) ?: [['start' => '', 'end' => '']];
-    $nextSessionIndex = max(array_map('intval', array_keys($sessionRows))) + 1;
+    // Hours per day; a day switched off (no sessions) is a holiday.
+    $week = session()->hasOldInput() ? (old('weekly_timings') ?? []) : ($clinic->weeklyHours() ?? []);
+    $dayNames = \App\Support\ClinicHours::DAYS;
 @endphp
 
 <div class="container-fluid cm">
@@ -161,22 +161,44 @@
         <section class="cm-form-section">
             <div>
                 <h2 class="cm-section-heading"><i class="bi bi-clock"></i> Hours &amp; tokens</h2>
-                <p class="cm-section-desc">Daily consultation sessions and how many patient tokens the clinic issues. Add a second session for split shifts, e.g. 9 AM – 1 PM and 4 PM – 8 PM.</p>
+                <p class="cm-section-desc">Consultation hours for each day of the week, and how many patient tokens the clinic issues. Patients can't book tokens on a holiday.</p>
             </div>
             <div>
                 <span class="form-label d-block">Clinic hours</span>
-                <div class="cm-session-list" id="sessionList">
-                    @foreach($sessionRows as $index => $session)
-                        @include('admin.clinics.partials.session-row', ['index' => $index, 'session' => $session])
+                @error('weekly_timings')<div class="text-danger cm-small mb-2">{{ $message }}</div>@enderror
+                <div class="cm-week" id="weekHours">
+                    @foreach($dayNames as $day)
+                        @php
+                            $daySessions = array_values(array_filter((array) ($week[$day] ?? []), fn ($s) => is_array($s) && (($s['start'] ?? '') !== '' || ($s['end'] ?? '') !== '')));
+                            $isOpen = $daySessions !== [];
+                            $dayError = $errors->first("weekly_timings.$day");
+                        @endphp
+                        <div class="cm-day {{ $dayError ? 'has-error' : '' }}" data-day="{{ $day }}">
+                            <div class="form-check form-switch cm-day-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="open_{{ $day }}" data-day-open @checked($isOpen)>
+                                <label class="form-check-label fw-semibold" for="open_{{ $day }}">{{ ucfirst($day) }}</label>
+                            </div>
+                            <div class="cm-day-body">
+                                <div class="cm-day-closed" data-day-closed @if($isOpen) hidden @endif>Holiday</div>
+                                <div class="cm-session-list" data-day-sessions>
+                                    @foreach($daySessions as $index => $session)
+                                        @include('admin.clinics.partials.session-row', ['day' => $day, 'index' => $index, 'session' => $session])
+                                    @endforeach
+                                </div>
+                                <button type="button" class="btn btn-link btn-sm px-0 cm-day-add" data-add-session @if(! $isOpen) hidden @endif>
+                                    <i class="bi bi-plus-lg me-1"></i>Add session
+                                </button>
+                                @if($dayError)<div class="text-danger cm-small">{{ $dayError }}</div>@endif
+                            </div>
+                        </div>
                     @endforeach
                 </div>
-                <div class="cm-repeater-empty" id="sessionEmpty" hidden>No sessions added. Clinic hours won't be shown.</div>
-                @error('timings')<div class="text-danger cm-small mt-1">{{ $message }}</div>@enderror
-                <button type="button" class="btn btn-outline-primary btn-sm mt-3" id="addSession">
-                    <i class="bi bi-plus-lg me-1"></i> Add session
+                <button type="button" class="btn btn-outline-primary btn-sm mt-3" id="copyMonday">
+                    <i class="bi bi-files me-1"></i> Copy Monday to all days
                 </button>
+                <div class="form-text">Switch a day off for a holiday. Add a second session for split shifts, e.g. 9 AM – 1 PM and 4 PM – 8 PM. Leave every day off if you don't want hours shown.</div>
                 <template id="sessionTemplate">
-                    @include('admin.clinics.partials.session-row', ['index' => '__INDEX__', 'session' => []])
+                    @include('admin.clinics.partials.session-row', ['day' => '__DAY__', 'index' => '__INDEX__', 'session' => []])
                 </template>
 
                 <div class="mt-4" style="max-width: 280px;">
@@ -220,39 +242,86 @@
 @include('admin.clinics.partials.form-scripts')
 <script>
     (function () {
-        // Clinic hours repeater.
-        var sessionList = document.getElementById('sessionList');
-        var sessionEmpty = document.getElementById('sessionEmpty');
-        var sessionTemplate = document.getElementById('sessionTemplate');
-        var addSessionButton = document.getElementById('addSession');
-        var maxSessions = 6;
-        var nextSessionIndex = {{ $nextSessionIndex }};
+        // Clinic hours per day: a switch per day (off = holiday) with up to 3 sessions.
+        var week = document.getElementById('weekHours');
+        var template = document.getElementById('sessionTemplate');
+        var maxSessions = {{ \App\Support\ClinicHours::MAX_SESSIONS_PER_DAY }};
+        var nextIndex = 100;
 
-        function syncSessions() {
-            var count = sessionList.children.length;
-            sessionEmpty.hidden = count > 0;
-            addSessionButton.disabled = count >= maxSessions;
+        function addRow(dayEl, session) {
+            var wrapper = document.createElement('div');
+            wrapper.innerHTML = template.innerHTML.replace(/__DAY__/g, dayEl.dataset.day).replace(/__INDEX__/g, String(nextIndex++)).trim();
+            var row = wrapper.firstElementChild;
+            var inputs = row.querySelectorAll('input');
+            inputs[0].value = session ? session.start : '';
+            inputs[1].value = session ? session.end : '';
+            dayEl.querySelector('[data-day-sessions]').appendChild(row);
+            return row;
         }
 
-        addSessionButton.addEventListener('click', function () {
-            var wrapper = document.createElement('div');
-            wrapper.innerHTML = sessionTemplate.innerHTML.replace(/__INDEX__/g, String(nextSessionIndex++)).trim();
-            var row = wrapper.firstElementChild;
-            sessionList.appendChild(row);
-            syncSessions();
-            row.querySelector('input').focus();
-        });
+        function sync(dayEl) {
+            var open = dayEl.querySelector('[data-day-open]').checked;
+            var count = dayEl.querySelectorAll('[data-session-row]').length;
+            dayEl.querySelector('[data-day-closed]').hidden = open;
+            dayEl.querySelector('[data-day-sessions]').hidden = !open;
+            var add = dayEl.querySelector('[data-add-session]');
+            add.hidden = !open;
+            add.disabled = count >= maxSessions;
+            // Disabled inputs aren't posted, so a day switched off is saved as a holiday.
+            dayEl.querySelectorAll('[data-session-row] input').forEach(function (input) { input.disabled = !open; });
+        }
 
-        sessionList.addEventListener('click', function (event) {
-            var removeButton = event.target.closest('[data-remove-session]');
-            if (!removeButton) {
+        function sessionsOf(dayEl) {
+            return Array.prototype.map.call(dayEl.querySelectorAll('[data-session-row]'), function (row) {
+                var inputs = row.querySelectorAll('input');
+                return { start: inputs[0].value, end: inputs[1].value };
+            });
+        }
+
+        week.addEventListener('change', function (event) {
+            if (!event.target.matches('[data-day-open]')) {
                 return;
             }
-            removeButton.closest('[data-session-row]').remove();
-            syncSessions();
+            var dayEl = event.target.closest('[data-day]');
+            if (event.target.checked && !dayEl.querySelector('[data-session-row]')) {
+                addRow(dayEl, { start: '09:00', end: '18:00' });
+            }
+            sync(dayEl);
         });
 
-        syncSessions();
+        week.addEventListener('click', function (event) {
+            var dayEl = event.target.closest('[data-day]');
+            if (!dayEl) {
+                return;
+            }
+            if (event.target.closest('[data-add-session]')) {
+                addRow(dayEl, null).querySelector('input').focus();
+                sync(dayEl);
+            } else if (event.target.closest('[data-remove-session]')) {
+                event.target.closest('[data-session-row]').remove();
+                if (!dayEl.querySelector('[data-session-row]')) {
+                    dayEl.querySelector('[data-day-open]').checked = false;
+                }
+                sync(dayEl);
+            }
+        });
+
+        document.getElementById('copyMonday').addEventListener('click', function () {
+            var monday = week.querySelector('[data-day="monday"]');
+            var open = monday.querySelector('[data-day-open]').checked;
+            var sessions = sessionsOf(monday);
+            week.querySelectorAll('[data-day]').forEach(function (dayEl) {
+                if (dayEl === monday) {
+                    return;
+                }
+                dayEl.querySelector('[data-day-sessions]').innerHTML = '';
+                sessions.forEach(function (session) { addRow(dayEl, session); });
+                dayEl.querySelector('[data-day-open]').checked = open && sessions.length > 0;
+                sync(dayEl);
+            });
+        });
+
+        week.querySelectorAll('[data-day]').forEach(sync);
     })();
 </script>
 @endsection

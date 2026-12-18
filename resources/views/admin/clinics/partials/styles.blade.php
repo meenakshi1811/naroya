@@ -944,6 +944,82 @@
         font-size: 0.88rem;
     }
 
+    /* ---------- Clinic hours: one row per day ---------- */
+    .cm-week {
+        display: grid;
+        border: 1px solid var(--cm-border);
+        border-radius: 12px;
+        overflow: hidden;
+        max-width: 720px;
+    }
+
+    .cm-day {
+        display: grid;
+        grid-template-columns: 150px minmax(0, 1fr);
+        gap: 0.5rem 1rem;
+        align-items: start;
+        padding: 0.75rem 1rem;
+    }
+
+    .cm-day + .cm-day {
+        border-top: 1px solid var(--cm-border);
+    }
+
+    .cm-day.has-error {
+        background: #fef2f2;
+    }
+
+    .cm-day-switch {
+        margin: 0;
+        padding-top: 0.45rem;
+    }
+
+    .cm-day-body {
+        display: grid;
+        gap: 0.35rem;
+        justify-items: start;
+    }
+
+    .cm-day-body > .cm-session-list {
+        width: 100%;
+    }
+
+    .cm-day-closed {
+        padding-top: 0.45rem;
+        color: var(--cm-muted);
+        font-size: 0.88rem;
+    }
+
+    .cm-day-add {
+        text-decoration: none;
+    }
+
+    @media (max-width: 575px) {
+        .cm-day {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .cm-week-list {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0.3rem 1.25rem;
+        margin: 0;
+        font-size: 0.9rem;
+    }
+
+    .cm-week-list dt {
+        font-weight: 600;
+    }
+
+    .cm-week-list dd {
+        margin: 0;
+    }
+
+    .cm-week-list .is-today {
+        color: var(--cm-primary);
+    }
+
     /* ---------- Clinic hours sessions ---------- */
     .cm-session-list {
         display: grid;

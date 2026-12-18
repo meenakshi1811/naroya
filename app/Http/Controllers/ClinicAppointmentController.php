@@ -64,6 +64,12 @@ class ClinicAppointmentController extends Controller
             return $this->error('This doctor is not part of the selected clinic.');
         }
 
+        $date = $request->input('date') ?: Carbon::now()->toDateString();
+
+        if ($clinic->isClosedOn($date)) {
+            return $this->error($clinic->name . ' is closed on ' . Carbon::parse($date)->englishDayOfWeek . '. Please choose another date.');
+        }
+
         // The posted name is the patient's name for this booking only; the name they
         // registered with stays as it is.
         $postedName = trim((string) $request->input('name', ''));
@@ -72,7 +78,7 @@ class ClinicAppointmentController extends Controller
         $appointment = app(ClinicTokenBooking::class)->book(
             $clinic,
             $doctor,
-            $request->input('date') ?: Carbon::now()->toDateString(),
+            $date,
             $tokenNo,
             [
                 'patient_id' => $patient->id,

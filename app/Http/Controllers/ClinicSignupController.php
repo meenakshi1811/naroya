@@ -4,16 +4,22 @@ namespace App\Http\Controllers;
 
 use App\Models\City;
 use App\Models\Clinic;
+use App\Models\Country;
 use App\Models\GeneralSetting;
+use App\Models\Language;
 use App\Models\User;
+use App\Support\ClinicHours;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Self sign-up for a doctor who runs a clinic, in two steps: the account (step 1,
@@ -23,7 +29,8 @@ use Illuminate\Support\Str;
 class ClinicSignupController extends Controller
 {
     /**
-     * POST /api/clinic/signup with first_name, surname, email, country_code, mobile, password.
+     * POST /api/clinic/signup with first_name, surname, email, country_code, mobile, password
+     * and language_id (the app language, an id from GET /api/languages, e.g. English or Hindi).
      * Returns the same token fields as /api/login.
      */
     public function account(Request $request): JsonResponse
@@ -35,7 +42,9 @@ class ClinicSignupController extends Controller
             'country_code' => ['required', 'string', 'regex:/^\+?\d{1,4}$/'],
             'mobile' => ['required', 'string', 'regex:/^\d{6,15}$/'],
             'password' => 'required|string|min:6|max:100',
+            'language_id' => ['nullable', 'integer', Rule::exists('language_master', 'id')->where('chrPublish', 'Y')->whereNull('deleted_at')],
         ], [
+            'language_id.exists' => 'Please choose a language from the list.',
             'email.unique' => 'This email is already registered. Please log in instead.',
             'country_code.regex' => 'country_code must look like +91.',
             'mobile.regex' => 'mobile must be 6 to 15 digits.',
@@ -62,6 +71,10 @@ class ClinicSignupController extends Controller
             $user->surname = trim($request->input('surname'));
         }
 
+        if ($request->filled('language_id')) {
+            $user->localization_id = (int) $request->input('language_id'); // same field as /api/set-localization-language
+        }
+
         $user->save();
 
         $token = $this->issueToken($user->email, $request->input('password'));
@@ -86,6 +99,8 @@ class ClinicSignupController extends Controller
                     'email' => $user->email,
                     'country_code' => '+' . ltrim($request->input('country_code'), '+'),
                     'mobile' => $request->input('mobile'),
+                    'language_id' => $user->localization_id ? (int) $user->localization_id : null,
+                    'language_name' => $user->localization_id ? Language::whereKey($user->localization_id)->value('language_name') : null,
                 ],
                 'role' => User::ROLE_DOCTOR,
                 'clinic_id' => null,
@@ -98,10 +113,101 @@ class ClinicSignupController extends Controller
         ], 200);
     }
 
+    /** GET /api/clinic/profile: the logged-in user's sign-up step-1 fields, to show or edit. */
+    public function profile(Request $request): JsonResponse
+    {
+        return response()->json([
+            'message' => 'success',
+            'data' => $this->profileData($request->user()),
+        ], 200);
+    }
+
+    /**
+     * POST /api/clinic/profile/update: changes any step-1 field; only the fields sent change.
+     * first_name, surname, email, country_code + mobile (together), language_id, and
+     * password with current_password.
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'first_name' => 'sometimes|required|string|max:255',
+            'surname' => 'nullable|string|max:255',
+            'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id), 'valid_email_domain'],
+            'country_code' => ['required_with:mobile', 'string', 'regex:/^\+?\d{1,4}$/'],
+            'mobile' => ['required_with:country_code', 'string', 'regex:/^\d{6,15}$/'],
+            'language_id' => ['nullable', 'integer', Rule::exists('language_master', 'id')->where('chrPublish', 'Y')->whereNull('deleted_at')],
+            'password' => 'nullable|string|min:6|max:100',
+            'current_password' => 'required_with:password|nullable|string',
+        ], [
+            'email.unique' => 'This email is already registered with another account.',
+            'country_code.regex' => 'country_code must look like +91.',
+            'mobile.regex' => 'mobile must be 6 to 15 digits.',
+            'language_id.exists' => 'Please choose a language from the list.',
+            'current_password.required_with' => 'Enter your current password to set a new one.',
+        ], [
+            'first_name' => 'first name',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error($validator->errors()->first());
+        }
+
+        if ($request->filled('password') && ! Hash::check((string) $request->input('current_password'), $user->password)) {
+            return $this->error('Your current password is not correct.');
+        }
+
+        $oldEmail = $user->email;
+        $oldPhone = $user->phoneNumber;
+
+        if ($request->filled('first_name')) {
+            $user->name = trim($request->input('first_name'));
+        }
+        if ($request->has('surname')) {
+            $user->surname = $request->filled('surname') ? trim($request->input('surname')) : null;
+        }
+        if ($request->filled('email')) {
+            $user->email = trim($request->input('email'));
+        }
+        if ($request->filled('mobile')) {
+            $user->phoneNumber = '+' . ltrim($request->input('country_code'), '+') . $request->input('mobile');
+        }
+        if ($request->filled('language_id')) {
+            $user->localization_id = (int) $request->input('language_id');
+        }
+        if ($request->filled('password')) {
+            $user->password = Hash::make($request->input('password'));
+        }
+
+        DB::transaction(function () use ($user, $oldEmail, $oldPhone) {
+            $user->save();
+
+            // The owner's clinic took its email and phone from the owner at sign-up; keep them in step.
+            $clinic = $user->clinic_id ? Clinic::where('id', $user->clinic_id)->where('owner_id', $user->id)->first() : null;
+            if ($clinic) {
+                if ($clinic->email === $oldEmail) {
+                    $clinic->email = $user->email;
+                }
+                if ($clinic->phone === $oldPhone) {
+                    $clinic->phone = $user->phoneNumber;
+                }
+                $clinic->save();
+            }
+        });
+
+        return response()->json([
+            'message' => 'Profile updated.',
+            'data' => $this->profileData($user->fresh()),
+        ], 200);
+    }
+
     /**
      * POST /api/clinic/signup/clinic (multipart, with the step-1 login token): clinic_name,
      * address, state_id, city_id, pincode, speciality_id, qualification, clinic_photo
-     * (optional image) and terms_accepted (1). Creates the clinic with the doctor in it.
+     * (optional image), terms_accepted (1), and optionally status (1 active / 0 inactive,
+     * default 1), max_tokens (tokens per doctor per day, blank = no limit) and timings
+     * (hours per day, see ClinicHours). Creates the clinic with the doctor in it.
      */
     public function clinic(Request $request): JsonResponse
     {
@@ -115,62 +221,26 @@ class ClinicSignupController extends Controller
             return $this->error('Your account is already linked to a clinic.');
         }
 
-        $validator = Validator::make($request->all(), [
-            'clinic_name' => 'required|string|max:255',
-            'address' => 'required|string|max:500',
-            'state_id' => 'required|integer|exists:states,id',
-            'city_id' => 'required|integer|exists:cities,id',
-            'pincode' => ['required', 'string', 'regex:/^[A-Za-z0-9 -]{3,12}$/'],
-            'speciality_id' => 'required|integer|exists:dr_category,id',
-            'qualification' => 'required|string|max:255',
-            'clinic_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'terms_accepted' => 'accepted',
-        ], [
-            'terms_accepted.accepted' => 'Please accept the terms and conditions.',
-            'pincode.regex' => 'Please enter a valid pincode.',
-        ], [
-            'clinic_name' => 'clinic name',
-            'state_id' => 'state',
-            'city_id' => 'city',
-            'speciality_id' => 'speciality',
-            'clinic_photo' => 'clinic photo',
-        ]);
-
-        if ($validator->fails()) {
-            return $this->error($validator->errors()->first());
-        }
-
-        $stateId = (int) $request->input('state_id');
-        $city = City::find((int) $request->input('city_id'));
-
-        if ((int) $city->state_id !== $stateId) {
-            return $this->error('The selected city is not in the selected state.');
+        $input = $this->validateClinic($request, false);
+        if ($input instanceof JsonResponse) {
+            return $input;
         }
 
         $photo = $request->file('clinic_photo')
             ? $this->storePhoto($request->file('clinic_photo'))
             : null;
 
-        $clinic = DB::transaction(function () use ($request, $user, $stateId, $city, $photo) {
+        $clinic = DB::transaction(function () use ($request, $user, $input, $photo) {
             $clinic = new Clinic();
-            $clinic->name = trim($request->input('clinic_name'));
-            $clinic->address = trim($request->input('address'));
-            $clinic->state = $stateId;
-            $clinic->city_id = $city->id;
-            $clinic->postal_code = trim($request->input('pincode'));
             $clinic->email = $user->email;
             $clinic->phone = $user->phoneNumber;
             $clinic->logo = $photo;
             $clinic->is_active = true;
             $clinic->owner_id = $user->id;
             $clinic->terms_accepted_at = Carbon::now();
-            $clinic->save();
+            $this->fillClinic($clinic, $user, $request, $input);
 
             $user->clinic_id = $clinic->id;
-            $user->category = (int) $request->input('speciality_id');
-            $user->varGraduation = trim($request->input('qualification'));
-            $user->state = $stateId;
-            $user->city_id = $city->id;
             $user->save();
 
             return $clinic;
@@ -178,23 +248,229 @@ class ClinicSignupController extends Controller
 
         return response()->json([
             'message' => 'Clinic registered. Choose a subscription plan to continue.',
-            'data' => [
-                'clinic' => [
-                    'id' => $clinic->id,
-                    'name' => $clinic->name,
-                    'address' => $clinic->address,
-                    'state_id' => $stateId,
-                    'city_id' => $city->id,
-                    'city_name' => $city->name,
-                    'pincode' => $clinic->postal_code,
-                    'image' => $clinic->logo_url,
-                ],
-                'speciality_id' => (int) $user->category,
-                'qualification' => $user->varGraduation,
-                'clinic_id' => $clinic->id,
-                'next_step' => 'subscription',
-            ],
+            'data' => $this->clinicData($clinic, $user) + ['next_step' => 'subscription'],
         ], 200);
+    }
+
+    /** GET /api/clinic/details: the logged-in doctor's clinic with its sign-up fields, to show or edit. */
+    public function details(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $clinic = $user->clinic_id ? Clinic::find($user->clinic_id) : null;
+
+        if (! $clinic) {
+            return $this->error('Your account is not linked to a clinic.', 404);
+        }
+
+        return response()->json([
+            'message' => 'success',
+            'data' => $this->clinicData($clinic, $user),
+        ], 200);
+    }
+
+    /**
+     * POST /api/clinic/update (multipart): the clinic owner changes any step-2 field; only the
+     * fields sent change. timings replaces the whole week (days left out become holidays).
+     */
+    public function update(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $clinic = $user->clinic_id ? Clinic::find($user->clinic_id) : null;
+
+        if (! $clinic) {
+            return $this->error('Your account is not linked to a clinic.', 404);
+        }
+
+        if ((int) $clinic->owner_id !== (int) $user->id) {
+            return $this->error('Only the clinic owner can change the clinic details.', 403);
+        }
+
+        $input = $this->validateClinic($request, true, $clinic);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
+
+        $oldPhoto = $clinic->logo;
+        if ($request->file('clinic_photo')) {
+            $clinic->logo = $this->storePhoto($request->file('clinic_photo'));
+        }
+
+        DB::transaction(fn () => $this->fillClinic($clinic, $user, $request, $input));
+
+        if ($clinic->logo !== $oldPhoto && $oldPhoto) {
+            File::delete(public_path(Clinic::LOGO_PATH . '/' . $oldPhoto));
+        }
+
+        return response()->json([
+            'message' => 'Clinic details updated.',
+            'data' => $this->clinicData($clinic->fresh(), $user->fresh()),
+        ], 200);
+    }
+
+    /**
+     * Validates the step-2 fields (all optional when $partial) and checks the city is in the
+     * state. Returns the parsed city (City or null) and timings (weekly hours or null).
+     */
+    private function validateClinic(Request $request, bool $partial, ?Clinic $clinic = null): array|JsonResponse
+    {
+        $required = $partial ? 'sometimes|required' : 'required';
+
+        $validator = Validator::make($request->all(), [
+            'clinic_name' => "$required|string|max:255",
+            'address' => "$required|string|max:500",
+            // On update, state and city change together.
+            'state_id' => ($partial ? 'required_with:city_id' : 'required') . '|integer|exists:states,id',
+            'city_id' => ($partial ? 'required_with:state_id' : 'required') . '|integer|exists:cities,id',
+            'pincode' => [...explode('|', $required), 'string', 'regex:/^[A-Za-z0-9 -]{3,12}$/'],
+            'speciality_id' => "$required|integer|exists:dr_category,id",
+            'qualification' => "$required|string|max:255",
+            'clinic_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'terms_accepted' => $partial ? 'nullable' : 'accepted',
+            'status' => 'nullable|in:0,1',
+            'max_tokens' => 'nullable|integer|min:1|max:1000',
+            'timings' => 'nullable',
+        ], [
+            'terms_accepted.accepted' => 'Please accept the terms and conditions.',
+            'pincode.regex' => 'Please enter a valid pincode.',
+            'status.in' => 'status must be 1 (active) or 0 (inactive).',
+        ], [
+            'clinic_name' => 'clinic name',
+            'state_id' => 'state',
+            'city_id' => 'city',
+            'speciality_id' => 'speciality',
+            'clinic_photo' => 'clinic photo',
+            'max_tokens' => 'tokens per day',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error($validator->errors()->first());
+        }
+
+        $city = $request->filled('city_id') ? City::find((int) $request->input('city_id')) : null;
+        if ($city && (int) $city->state_id !== (int) $request->input('state_id')) {
+            return $this->error('The selected city is not in the selected state.');
+        }
+
+        try {
+            $timings = $request->has('timings') ? ClinicHours::normalize($request->input('timings')) : null;
+        } catch (ValidationException $e) {
+            return $this->error(collect($e->errors())->flatten()->first());
+        }
+
+        return ['city' => $city, 'timings' => $timings];
+    }
+
+    /** Applies the sent step-2 fields to the clinic and its doctor, and saves both. */
+    private function fillClinic(Clinic $clinic, User $user, Request $request, array $input): void
+    {
+        if ($request->filled('clinic_name')) {
+            $clinic->name = trim($request->input('clinic_name'));
+        }
+        if ($request->filled('address')) {
+            $clinic->address = trim($request->input('address'));
+        }
+        if ($input['city']) {
+            $clinic->state = (int) $input['city']->state_id;
+            $clinic->city_id = $input['city']->id;
+            $user->state = $clinic->state;
+            $user->city_id = $clinic->city_id;
+        }
+        if ($request->filled('pincode')) {
+            $clinic->postal_code = trim($request->input('pincode'));
+        }
+        if ($request->filled('status')) {
+            $clinic->is_active = (string) $request->input('status') === '1';
+        }
+        if ($request->has('max_tokens')) {
+            $clinic->max_tokens = $request->filled('max_tokens') ? (int) $request->input('max_tokens') : null;
+        }
+        if ($request->has('timings')) {
+            $clinic->weekly_timings = $input['timings'];
+            $clinic->timings = null; // the old daily sessions; weekly hours replace them
+        }
+        $clinic->save();
+
+        if ($request->filled('speciality_id')) {
+            $user->category = (int) $request->input('speciality_id');
+        }
+        if ($request->filled('qualification')) {
+            $user->varGraduation = trim($request->input('qualification'));
+        }
+        $user->save();
+    }
+
+    /** The step-1 fields as the profile APIs return them. */
+    private function profileData(User $user): array
+    {
+        [$countryCode, $mobile] = $this->splitPhone($user->phoneNumber);
+
+        return [
+            'id' => $user->id,
+            'first_name' => $user->name,
+            'surname' => $user->surname,
+            'email' => $user->email,
+            'country_code' => $countryCode,
+            'mobile' => $mobile,
+            'phone' => $user->phoneNumber,
+            'language_id' => $user->localization_id ? (int) $user->localization_id : null,
+            'language_name' => $user->localization_id ? Language::withTrashed()->whereKey($user->localization_id)->value('language_name') : null,
+            'role' => $user->role,
+            'clinic_id' => $user->clinic_id ? (int) $user->clinic_id : null,
+        ];
+    }
+
+    /** "+919876543210" as ["+91", "9876543210"], using the country phone codes; [null, digits] if none match. */
+    private function splitPhone(?string $phone): array
+    {
+        $digits = preg_replace('/\D/', '', (string) $phone);
+        if ($digits === '') {
+            return [null, null];
+        }
+
+        if (str_starts_with(trim((string) $phone), '+')) {
+            $codes = Country::query()->pluck('phonecode')
+                ->map(fn ($code) => preg_replace('/\D/', '', (string) $code))
+                ->filter()
+                ->unique()
+                ->sortByDesc(fn ($code) => strlen($code));
+
+            foreach ($codes as $code) {
+                if (str_starts_with($digits, $code) && strlen($digits) - strlen($code) >= 6) {
+                    return ['+' . $code, substr($digits, strlen($code))];
+                }
+            }
+        }
+
+        return [null, $digits];
+    }
+
+    /** The clinic as the sign-up, details and update APIs return it. */
+    private function clinicData(Clinic $clinic, User $user): array
+    {
+        $clinic->loadMissing(['cityRel:id,name', 'stateRel:id,name']);
+        $isOwner = (int) $clinic->owner_id === (int) $user->id;
+
+        return [
+            'clinic' => [
+                'id' => $clinic->id,
+                'name' => $clinic->name,
+                'address' => $clinic->address,
+                'state_id' => $clinic->state ? (int) $clinic->state : null,
+                'state_name' => $clinic->stateRel?->name,
+                'city_id' => $clinic->city_id ? (int) $clinic->city_id : null,
+                'city_name' => $clinic->cityRel?->name,
+                'pincode' => $clinic->postal_code,
+                'image' => $clinic->logo_url,
+                'status' => $clinic->is_active ? 1 : 0,
+                'max_tokens' => $clinic->max_tokens,
+                'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                'timings' => $clinic->weeklyTimingsForApi(),
+            ],
+            'speciality_id' => $user->category ? (int) $user->category : null,
+            'qualification' => $user->varGraduation,
+            'clinic_id' => $clinic->id,
+            'can_edit' => $isOwner,
+        ];
     }
 
     /** A Passport password-grant token, exactly as /api/login issues it. Null if that fails. */

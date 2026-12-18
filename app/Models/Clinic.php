@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ClinicHours;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,7 @@ class Clinic extends Model
         'city_id',
         'postal_code',
         'timings',
+        'weekly_timings',
         'max_tokens',
         'description',
         'logo',
@@ -34,7 +36,8 @@ class Clinic extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'terms_accepted_at' => 'datetime',
-        'timings' => 'array',
+        'timings' => 'array', // old daily sessions; weekly_timings replaces them
+        'weekly_timings' => 'array',
         'max_tokens' => 'integer',
     ];
 
@@ -85,21 +88,51 @@ class Clinic extends Model
         return $initials !== '' ? $initials : 'C';
     }
 
+    /** Hours for each day (weekly_timings, else the old daily sessions on every day), or null if not set. */
+    public function weeklyHours(): ?array
+    {
+        return $this->weekly_timings ?: ClinicHours::fromDaily($this->timings);
+    }
+
+    /** The sessions on a date: [] on a holiday, null when the clinic has no hours set. */
+    public function sessionsOn(Carbon|string $date): ?array
+    {
+        $week = $this->weeklyHours();
+
+        return $week === null ? null : ($week[ClinicHours::dayOf($date)] ?? []);
+    }
+
+    /** Closed that day: hours are set and the day has none. */
+    public function isClosedOn(Carbon|string $date): bool
+    {
+        return $this->sessionsOn($date) === [];
+    }
+
     /**
-     * Sessions as display labels, e.g. ["9 AM – 1 PM", "4 PM – 8 PM"].
+     * Today's sessions as display labels, e.g. ["9 AM – 1 PM", "4 PM – 8 PM"]; [] on a holiday.
      */
     public function getTimingLabelsAttribute(): array
     {
-        return collect($this->timings ?? [])
-            ->map(fn (array $session) => self::formatTime($session['start']) . ' – ' . self::formatTime($session['end']))
-            ->all();
+        return array_map([ClinicHours::class, 'label'], $this->sessionsOn(Carbon::today()) ?? []);
     }
 
-    private static function formatTime(string $time): string
+    /**
+     * Monday to Sunday for the apps: [{day, is_holiday, sessions: [{start, end}], label}].
+     * [] when the clinic has no hours set.
+     */
+    public function weeklyTimingsForApi(): array
     {
-        $parsed = Carbon::createFromFormat('H:i', $time);
+        $week = $this->weeklyHours();
+        if ($week === null) {
+            return [];
+        }
 
-        return $parsed->format($parsed->minute === 0 ? 'g A' : 'g:i A');
+        return array_map(fn (string $day) => [
+            'day' => $day,
+            'is_holiday' => empty($week[$day]),
+            'sessions' => array_values($week[$day] ?? []),
+            'label' => empty($week[$day]) ? 'Holiday' : implode(', ', array_map([ClinicHours::class, 'label'], $week[$day])),
+        ], ClinicHours::DAYS);
     }
 
     /** One-line address, e.g. "12 Hill Road, Mumbai, Maharashtra, 400050, India". */

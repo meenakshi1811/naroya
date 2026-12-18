@@ -29,7 +29,7 @@ class ClinicTokenBooking
             return 'Please choose a valid token number.';
         }
 
-        [$startTime, $endTime] = $this->dayWindow($clinic);
+        [$startTime, $endTime] = $this->dayWindow($clinic, $date);
 
         return DB::transaction(function () use ($clinic, $doctor, $date, $tokenNo, $details, $startTime, $endTime) {
             Clinic::whereKey($clinic->id)->lockForUpdate()->first();
@@ -82,10 +82,10 @@ class ClinicTokenBooking
         });
     }
 
-    /** First session start to last session end, or the default day window. */
-    private function dayWindow(Clinic $clinic): array
+    /** That day's first session start to last session end, or the default day window. */
+    private function dayWindow(Clinic $clinic, string $date): array
     {
-        $sessions = collect($clinic->timings ?? [])->sortBy('start')->values();
+        $sessions = collect($clinic->sessionsOn($date) ?? [])->sortBy('start')->values();
 
         if ($sessions->isEmpty()) {
             return [self::DEFAULT_START, self::DEFAULT_END];

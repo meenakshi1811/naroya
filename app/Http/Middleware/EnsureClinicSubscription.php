@@ -25,6 +25,10 @@ class EnsureClinicSubscription
         'my-clinic',
         'my-clinic/doctors',
         'clinic/signup/clinic',
+        'clinic/profile',
+        'clinic/profile/update',
+        'clinic/details',
+        'clinic/update',
         'subscription/*',
     ];
 

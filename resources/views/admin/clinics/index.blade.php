@@ -133,6 +133,8 @@
                                                 <span>{{ $label }}</span>
                                             @endforeach
                                         </div>
+                                    @elseif($clinic->isClosedOn(now()))
+                                        <span class="cm-muted">Holiday today</span>
                                     @else
                                         <span class="cm-muted">—</span>
                                     @endif
