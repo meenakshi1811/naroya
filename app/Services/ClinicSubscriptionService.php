@@ -11,6 +11,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -118,9 +119,10 @@ class ClinicSubscriptionService
     }
 
     /**
-     * The app's report after checkout. The signature must match payment_id|subscription_id
-     * with our key secret; then Razorpay itself must show this payment on one of this
+     * The app's report after checkout. The signature should match payment_id|subscription_id
+     * with our key secret; either way Razorpay itself must show this payment on one of this
      * subscription's invoices, captured, for the expected amount, with the mandate set up.
+     * A bad signature is only refused (signature_mismatch) when Razorpay doesn't back it.
      * A repeat of an already verified payment returns the same result. Throws
      * SubscriptionVerificationException with a reason code otherwise; the subscription is
      * then left "submitted" so reconcile() can finish it once Razorpay confirms.
@@ -136,14 +138,33 @@ class ClinicSubscriptionService
             $subscription->save();
         }
 
-        if (! $this->razorpay->isValidPaymentSignature($paymentId, $subscription->razorpay_subscription_id, $signature)) {
-            throw new SubscriptionVerificationException(
-                'signature_mismatch',
-                'Payment verification failed: the signature does not match this payment and subscription. If money was deducted it will be confirmed with Razorpay automatically.'
-            );
+        $signatureValid = $this->razorpay->isValidPaymentSignature($paymentId, $subscription->razorpay_subscription_id, $signature);
+
+        if (! $signatureValid) {
+            // Still ask Razorpay itself (with our secret), as reconcile() would: a real payment on
+            // this subscription is confirmed now instead of minutes later. The log shows the cause.
+            Log::warning('Razorpay checkout signature did not match; confirming the payment with Razorpay directly.', [
+                'clinic_subscription_id' => $subscription->id,
+                'razorpay_subscription_id' => $subscription->razorpay_subscription_id,
+                'payment_id' => $paymentId,
+                'razorpay_mode' => $this->razorpay->mode(),
+                'subscription_mode' => $subscription->razorpay_mode,
+            ]);
         }
 
-        $this->confirmWithRazorpay($subscription, $paymentId);
+        try {
+            $this->confirmWithRazorpay($subscription, $paymentId);
+        } catch (SubscriptionVerificationException $e) {
+            // Neither the signature nor Razorpay ties this payment to this subscription.
+            if (! $signatureValid && $e->reason === 'payment_mismatch') {
+                throw new SubscriptionVerificationException(
+                    'signature_mismatch',
+                    'Payment verification failed: the signature does not match this payment and subscription. If money was deducted it will be confirmed with Razorpay automatically.'
+                );
+            }
+
+            throw $e;
+        }
 
         return $subscription->fresh(['plan']);
     }
