@@ -207,7 +207,13 @@ class ClinicSubscriptionService
     /** Stops auto-renewal; the paid period (or trial) runs to its end date. */
     public function stopRenewal(ClinicSubscription $subscription): ClinicSubscription
     {
-        $remote = $this->razorpay->cancelSubscription($subscription->razorpay_subscription_id, true);
+        // In the trial Razorpay holds the mandate (authenticated) but no billing cycle has
+        // started, so it can't cancel "at cycle end". Cancel now instead: no charge is taken
+        // when the trial ends, and access stays until end_date (the trial end) as it is ours.
+        $status = $this->razorpay->fetchSubscription($subscription->razorpay_subscription_id)['status'] ?? $subscription->status;
+        $atCycleEnd = ! in_array($status, ['created', 'authenticated'], true);
+
+        $remote = $this->razorpay->cancelSubscription($subscription->razorpay_subscription_id, $atCycleEnd);
         $subscription->auto_renew = false;
         $subscription->cancelled_at = Carbon::now();
         $subscription->save();

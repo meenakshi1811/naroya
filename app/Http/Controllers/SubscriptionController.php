@@ -77,7 +77,7 @@ class SubscriptionController extends Controller
         } catch (RuntimeException $e) {
             report($e);
 
-            return $this->error('Could not start the subscription: ' . $e->getMessage(), 502, 'provider_unavailable');
+            return $this->error('Could not start the subscription: ' . $e->getMessage(), 503, 'provider_unavailable');
         }
 
         $trial = $subscription->is_trial ? [
@@ -190,7 +190,7 @@ class SubscriptionController extends Controller
         } catch (RuntimeException $e) {
             report($e);
 
-            return $this->error('Could not turn off auto-pay: ' . $e->getMessage(), 502, 'provider_unavailable');
+            return $this->error('Could not turn off auto-pay: ' . $e->getMessage(), 503, 'provider_unavailable');
         }
 
         return $this->success($this->detailsFor($subscription), 'Auto-pay is off. Your plan stays active until ' . $subscription->end_date?->format('d M Y') . '.');

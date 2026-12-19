@@ -69,11 +69,17 @@ class ClinicSubscription extends Model
 
     /**
      * In the trial until Razorpay takes the first regular charge: the mandate is set up
-     * (authenticated) but the subscription hasn't gone active yet.
+     * (authenticated) but the subscription hasn't gone active yet. Auto-pay turned off in
+     * the trial cancels it on Razorpay, but the trial still runs to its end.
      */
     public function isInTrial(): bool
     {
-        return $this->is_trial && $this->status === 'authenticated' && $this->isActive();
+        if (! $this->is_trial || ! $this->isActive()) {
+            return false;
+        }
+
+        return $this->status === 'authenticated'
+            || ($this->status === 'cancelled' && $this->trial_end_at !== null && $this->end_date->lte($this->trial_end_at));
     }
 
     public function remainingDays(): int
