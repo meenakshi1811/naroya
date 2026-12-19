@@ -215,8 +215,11 @@
                                                 <span class="badge text-bg-light border ms-1">Owner</span>
                                             @endif
                                             <div class="cm-identity-meta">{{ $member->email }}</div>
-                                            @if($member->localization_id && isset($languageNames[$member->localization_id]))
-                                                <div class="cm-identity-meta"><i class="bi bi-translate me-1"></i>App language: {{ $languageNames[$member->localization_id] }}</div>
+                                            @php
+                                                $memberLanguages = collect($member->language_ids ?? [])->map(fn ($id) => $languageNames[(int) $id] ?? null)->filter();
+                                            @endphp
+                                            @if($memberLanguages->isNotEmpty())
+                                                <div class="cm-identity-meta"><i class="bi bi-translate me-1"></i>Languages: {{ $memberLanguages->implode(', ') }}</div>
                                             @endif
                                         </div>
                                     </div>

@@ -94,11 +94,11 @@ class ClinicController extends Controller
             ->orderBy('name')
             ->get([
                 'id', 'name', 'surname', 'email', 'phoneNumber', 'role', 'category',
-                'varSpeciality', 'varProfile', 'chrApproval', 'clinic_id', 'created_at', 'localization_id',
+                'varSpeciality', 'varProfile', 'chrApproval', 'clinic_id', 'created_at', 'language_ids',
             ]);
 
-        // The app language each member chose (English, Hindi, ...).
-        $languageNames = Language::withTrashed()->whereIn('id', $members->pluck('localization_id')->filter()->unique())->pluck('language_name', 'id');
+        // The languages each doctor speaks (English, Hindi, ...).
+        $languageNames = Language::withTrashed()->whereIn('id', $members->pluck('language_ids')->flatten()->filter()->unique()->all())->pluck('language_name', 'id');
 
         $availableDoctors = User::doctors()
             ->whereNull('clinic_id')

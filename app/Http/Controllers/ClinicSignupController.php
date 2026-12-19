@@ -30,7 +30,7 @@ class ClinicSignupController extends Controller
 {
     /**
      * POST /api/clinic/signup with first_name, surname, email, country_code, mobile, password
-     * and language_id (the app language, an id from GET /api/languages, e.g. English or Hindi).
+     * and language_ids (the languages the doctor speaks, ids from GET /api/languages, e.g. [1, 2]).
      * Returns the same token fields as /api/login.
      */
     public function account(Request $request): JsonResponse
@@ -42,9 +42,7 @@ class ClinicSignupController extends Controller
             'country_code' => ['required', 'string', 'regex:/^\+?\d{1,4}$/'],
             'mobile' => ['required', 'string', 'regex:/^\d{6,15}$/'],
             'password' => 'required|string|min:6|max:100',
-            'language_id' => ['nullable', 'integer', Rule::exists('language_master', 'id')->where('chrPublish', 'Y')->whereNull('deleted_at')],
         ], [
-            'language_id.exists' => 'Please choose a language from the list.',
             'email.unique' => 'This email is already registered. Please log in instead.',
             'country_code.regex' => 'country_code must look like +91.',
             'mobile.regex' => 'mobile must be 6 to 15 digits.',
@@ -54,6 +52,12 @@ class ClinicSignupController extends Controller
 
         if ($validator->fails()) {
             return $this->error($validator->errors()->first());
+        }
+
+        try {
+            $languageIds = $this->languageIds($request);
+        } catch (ValidationException $e) {
+            return $this->error(collect($e->errors())->flatten()->first());
         }
 
         $user = new User();
@@ -71,8 +75,8 @@ class ClinicSignupController extends Controller
             $user->surname = trim($request->input('surname'));
         }
 
-        if ($request->filled('language_id')) {
-            $user->localization_id = (int) $request->input('language_id'); // same field as /api/set-localization-language
+        if ($languageIds) {
+            $user->language_ids = $languageIds; // same field patients see and filter doctors by
         }
 
         $user->save();
@@ -99,8 +103,8 @@ class ClinicSignupController extends Controller
                     'email' => $user->email,
                     'country_code' => '+' . ltrim($request->input('country_code'), '+'),
                     'mobile' => $request->input('mobile'),
-                    'language_id' => $user->localization_id ? (int) $user->localization_id : null,
-                    'language_name' => $user->localization_id ? Language::whereKey($user->localization_id)->value('language_name') : null,
+                    'language_ids' => $user->language_ids ?? [],
+                    'languages' => $this->languagesOf($user),
                 ],
                 'role' => User::ROLE_DOCTOR,
                 'clinic_id' => null,
@@ -124,7 +128,7 @@ class ClinicSignupController extends Controller
 
     /**
      * POST /api/clinic/profile/update: changes any step-1 field; only the fields sent change.
-     * first_name, surname, email, country_code + mobile (together), language_id, and
+     * first_name, surname, email, country_code + mobile (together), language_ids (replaces the list), and
      * password with current_password.
      */
     public function updateProfile(Request $request): JsonResponse
@@ -137,14 +141,12 @@ class ClinicSignupController extends Controller
             'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id), 'valid_email_domain'],
             'country_code' => ['required_with:mobile', 'string', 'regex:/^\+?\d{1,4}$/'],
             'mobile' => ['required_with:country_code', 'string', 'regex:/^\d{6,15}$/'],
-            'language_id' => ['nullable', 'integer', Rule::exists('language_master', 'id')->where('chrPublish', 'Y')->whereNull('deleted_at')],
             'password' => 'nullable|string|min:6|max:100',
             'current_password' => 'required_with:password|nullable|string',
         ], [
             'email.unique' => 'This email is already registered with another account.',
             'country_code.regex' => 'country_code must look like +91.',
             'mobile.regex' => 'mobile must be 6 to 15 digits.',
-            'language_id.exists' => 'Please choose a language from the list.',
             'current_password.required_with' => 'Enter your current password to set a new one.',
         ], [
             'first_name' => 'first name',
@@ -156,6 +158,12 @@ class ClinicSignupController extends Controller
 
         if ($request->filled('password') && ! Hash::check((string) $request->input('current_password'), $user->password)) {
             return $this->error('Your current password is not correct.');
+        }
+
+        try {
+            $languageIds = $this->languageIds($request);
+        } catch (ValidationException $e) {
+            return $this->error(collect($e->errors())->flatten()->first());
         }
 
         $oldEmail = $user->email;
@@ -173,8 +181,8 @@ class ClinicSignupController extends Controller
         if ($request->filled('mobile')) {
             $user->phoneNumber = '+' . ltrim($request->input('country_code'), '+') . $request->input('mobile');
         }
-        if ($request->filled('language_id')) {
-            $user->localization_id = (int) $request->input('language_id');
+        if ($languageIds !== null) {
+            $user->language_ids = $languageIds ?: null; // the whole list is replaced; [] clears it
         }
         if ($request->filled('password')) {
             $user->password = Hash::make($request->input('password'));
@@ -412,11 +420,69 @@ class ClinicSignupController extends Controller
             'country_code' => $countryCode,
             'mobile' => $mobile,
             'phone' => $user->phoneNumber,
-            'language_id' => $user->localization_id ? (int) $user->localization_id : null,
-            'language_name' => $user->localization_id ? Language::withTrashed()->whereKey($user->localization_id)->value('language_name') : null,
+            'language_ids' => $user->language_ids ?? [],
+            'languages' => $this->languagesOf($user),
             'role' => $user->role,
             'clinic_id' => $user->clinic_id ? (int) $user->clinic_id : null,
         ];
+    }
+
+    /**
+     * language_ids from the request as unique ints: an array ([1, 2] or language_ids[]=1),
+     * a JSON string ("[1,2]") or a comma list ("1,2"). Null when not sent, [] when sent empty.
+     * Each id must be a published language from GET /api/languages.
+     */
+    private function languageIds(Request $request): ?array
+    {
+        if (! $request->has('language_ids')) {
+            return null;
+        }
+
+        $raw = $request->input('language_ids');
+        if (! is_array($raw)) {
+            $raw = trim((string) $raw);
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : ($raw === '' ? [] : explode(',', trim($raw, '[] ')));
+        }
+
+        $ids = [];
+        foreach ($raw as $id) {
+            $id = is_string($id) ? trim($id) : $id;
+            if ($id === '' || $id === null) {
+                continue;
+            }
+            if (! is_numeric($id) || (int) $id != $id || (int) $id < 1) {
+                throw ValidationException::withMessages(['language_ids' => 'language_ids must be a list of language ids, e.g. [1, 2].']);
+            }
+            $ids[] = (int) $id;
+        }
+        $ids = array_values(array_unique($ids));
+
+        if ($ids) {
+            $found = Language::whereIn('id', $ids)->where('chrPublish', 'Y')->count();
+            if ($found !== count($ids)) {
+                throw ValidationException::withMessages(['language_ids' => 'Please choose languages from the list.']);
+            }
+        }
+
+        return $ids;
+    }
+
+    /** The user's languages as [{id, language_name}], in the order they were chosen. */
+    private function languagesOf(User $user): array
+    {
+        $ids = array_map('intval', (array) ($user->language_ids ?? []));
+        if (! $ids) {
+            return [];
+        }
+
+        $names = Language::withTrashed()->whereIn('id', $ids)->pluck('language_name', 'id');
+
+        return collect($ids)
+            ->filter(fn ($id) => isset($names[$id]))
+            ->map(fn ($id) => ['id' => $id, 'language_name' => $names[$id]])
+            ->values()
+            ->all();
     }
 
     /** "+919876543210" as ["+91", "9876543210"], using the country phone codes; [null, digits] if none match. */

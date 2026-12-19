@@ -61,9 +61,9 @@
         "url": "{{base_url}}/clinic/signup",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"first_name\": \"Ravi\",\n  \"surname\": \"Sharma\",\n  \"email\": \"ravi@gmail.com\",\n  \"country_code\": \"+91\",\n  \"mobile\": \"9876543210\",\n  \"password\": \"Secret@123\",\n  \"language_id\": 2\n}"
+          "raw": "{\n  \"first_name\": \"Ravi\",\n  \"surname\": \"Sharma\",\n  \"email\": \"ravi@gmail.com\",\n  \"country_code\": \"+91\",\n  \"mobile\": \"9876543210\",\n  \"password\": \"Secret@123\",\n  \"language_ids\": [1, 2]\n}"
         },
-        "description": "Creates an approved doctor and logs them in. Email must be Gmail, Yahoo, Outlook or Hotmail. language_id (optional) is the app language: an id from GET /api/languages (e.g. 1 English, 2 Hindi); it is saved like /api/set-localization-language. Save data.access_token as token."
+        "description": "Creates an approved doctor and logs them in. Email must be Gmail, Yahoo, Outlook or Hotmail. language_ids (optional) are the languages the doctor speaks: ids from GET /api/languages, e.g. [1, 2] (multipart: language_ids[]=1&language_ids[]=2). Patients see them on the doctor and can filter by them. Save data.access_token as token."
       },
       "response": [
         {
@@ -76,7 +76,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Account created. Now add your clinic details.\",\n  \"data\": {\n    \"user\": { \"id\": 51, \"first_name\": \"Ravi\", \"surname\": \"Sharma\", \"email\": \"ravi@gmail.com\", \"country_code\": \"+91\", \"mobile\": \"9876543210\", \"language_id\": 2, \"language_name\": \"Hindi\" },\n    \"role\": \"doctor\",\n    \"clinic_id\": null,\n    \"next_step\": \"clinic_details\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 31536000,\n    \"access_token\": \"<token>\",\n    \"refresh_token\": \"<refresh token>\"\n  }\n}"
+          "body": "{\n  \"message\": \"Account created. Now add your clinic details.\",\n  \"data\": {\n    \"user\": { \"id\": 51, \"first_name\": \"Ravi\", \"surname\": \"Sharma\", \"email\": \"ravi@gmail.com\", \"country_code\": \"+91\", \"mobile\": \"9876543210\", \"language_ids\": [1, 2], \"languages\": [{ \"id\": 1, \"language_name\": \"English\" }, { \"id\": 2, \"language_name\": \"Hindi\" }] },\n    \"role\": \"doctor\",\n    \"clinic_id\": null,\n    \"next_step\": \"clinic_details\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 31536000,\n    \"access_token\": \"<token>\",\n    \"refresh_token\": \"<refresh token>\"\n  }\n}"
         }
       ]
     },
@@ -104,7 +104,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"success\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_id\": 2,\n    \"language_name\": \"Hindi\",\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
+          "body": "{\n  \"message\": \"success\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [1, 2],\n    \"languages\": [\n      { \"id\": 1, \"language_name\": \"English\" },\n      { \"id\": 2, \"language_name\": \"Hindi\" }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
         }
       ]
     },
@@ -125,7 +125,7 @@
         "url": "{{base_url}}/clinic/profile/update",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"first_name\": \"Ravi\",\n  \"surname\": \"Sharma\",\n  \"email\": \"ravi@gmail.com\",\n  \"country_code\": \"+91\",\n  \"mobile\": \"9876543210\",\n  \"language_id\": 2\n}"
+          "raw": "{\n  \"first_name\": \"Ravi\",\n  \"surname\": \"Sharma\",\n  \"email\": \"ravi@gmail.com\",\n  \"country_code\": \"+91\",\n  \"mobile\": \"9876543210\",\n  \"language_ids\": [1, 2]\n}"
         },
         "description": "Send only the fields to change; the rest stay as they are. country_code and mobile go together. Email must be Gmail, Yahoo, Outlook or Hotmail and not used by another account (the new email is used to log in). To change the password send password and current_password. The clinic owner's clinic email/phone follow the owner's. Works without a subscription."
       },
@@ -140,7 +140,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Profile updated.\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_id\": 2,\n    \"language_name\": \"Hindi\",\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
+          "body": "{\n  \"message\": \"Profile updated.\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [1, 2],\n    \"languages\": [\n      { \"id\": 1, \"language_name\": \"English\" },\n      { \"id\": 2, \"language_name\": \"Hindi\" }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
         },
         {
           "name": "Wrong current password",
