@@ -2,55 +2,49 @@
 
 namespace App\Services;
 
+use App\Exceptions\ClinicApiException;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\ClinicSession;
 use App\Models\User;
+use App\Support\ClinicQueue;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Books a clinic token with a doctor: used by the patient app (send-request-clinic)
- * and by clinic staff booking for a walk-in patient. Tokens are numbered per doctor
- * per date, and the clinic row lock keeps two bookings from taking one token.
+ * Books a clinic token for today's open session: used by the patient app (send-request-clinic)
+ * and by clinic staff booking for a walk-in patient. The lock on the clinic row keeps two
+ * bookings from taking one token, and the hours from changing in between.
  */
 class ClinicTokenBooking
 {
-    /** Day window used when the clinic has no hours set (same default as the time-slot API). */
-    private const DEFAULT_START = '09:00';
-    private const DEFAULT_END = '21:00';
-
     /**
      * @param  array  $details  Extra appointment fields: patient_id, patient_name, patient_mobile,
      *                          booked_by, chrIsAccepted.
-     * @return Appointment|string The new booking, or why the token can't be booked.
+     *
+     * @throws ClinicApiException  SESSION_CLOSED, ALREADY_BOOKED, INVALID_TOKEN or TOKEN_ALREADY_BOOKED
      */
-    public function book(Clinic $clinic, User $doctor, string $date, int $tokenNo, array $details): Appointment|string
+    public function book(Clinic $clinic, User $doctor, ClinicSession $session, int $tokenNo, array $details): Appointment
     {
-        if ($tokenNo < 1 || ($clinic->max_tokens && $tokenNo > $clinic->max_tokens)) {
-            return 'Please choose a valid token number.';
-        }
+        return DB::transaction(function () use ($clinic, $doctor, $session, $tokenNo, $details) {
+            // Everything below is read after the lock, so it is what the last booking or edit left.
+            $clinic = Clinic::whereKey($clinic->id)->lockForUpdate()->firstOrFail();
+            $date = $clinic->today();
+            $openSession = $clinic->openSession();
 
-        [$startTime, $endTime] = $this->dayWindow($clinic, $date);
-
-        return DB::transaction(function () use ($clinic, $doctor, $date, $tokenNo, $details, $startTime, $endTime) {
-            Clinic::whereKey($clinic->id)->lockForUpdate()->first();
-
-            // Tokens are numbered per doctor: another doctor's token 1 doesn't block this one.
-            $takenTokens = Appointment::where('clinic_id', $clinic->id)
-                ->where('dr_id', $doctor->id)
-                ->where('varAppointment', $date)
-                ->where('chrIsCanceled', 'N')
-                ->where('chrIsRejected', 'N')
-                ->whereNotNull('token_no')
-                ->pluck('token_no')
-                ->map(fn ($token) => (int) $token)
-                ->flip();
-
-            if ($clinic->max_tokens && $takenTokens->count() >= $clinic->max_tokens) {
-                return 'No tokens are available with this doctor at ' . $clinic->name . ' on the selected date.';
+            if ($openSession?->id !== $session->id) {
+                throw ClinicApiException::sessionClosed($clinic, $clinic->sessionsOn($date)->firstWhere('id', $session->id));
             }
 
-            if ($takenTokens->has($tokenNo)) {
-                return 'Token ' . $tokenNo . ' is already booked. Please choose another token.';
+            $this->checkPatientHasNoToken($clinic, $doctor, $date, $details['patient_id'] ?? null);
+
+            if ($tokenNo < 1 || ($clinic->max_tokens && $tokenNo > $clinic->max_tokens)) {
+                throw new ClinicApiException('INVALID_TOKEN', 'Please choose a valid token number.');
+            }
+
+            $tokens = (new ClinicQueue($clinic, $doctor->id, $date, $openSession->id))->tokens();
+
+            if (in_array($tokenNo, $tokens['booked'], true)) {
+                throw new ClinicApiException('TOKEN_ALREADY_BOOKED', 'Token ' . $tokenNo . ' is already booked. Please select another token.', 409);
             }
 
             $appointment = new Appointment();
@@ -65,10 +59,11 @@ class ClinicTokenBooking
             $appointment->amount = $doctor->varFees ?? null;
             $appointment->is_freeslot = 0;
             $appointment->varAppointment = $date;
-            // A token is for the clinic's day, not a slot; the hours keep it visible in
-            // the existing appointment lists, which filter on endTime.
-            $appointment->startTime = $startTime;
-            $appointment->endTime = $endTime;
+            // The session as it is now: the booking keeps showing it if the schedule changes later.
+            $appointment->session_id = $openSession->id;
+            $appointment->session_number = $openSession->number;
+            $appointment->startTime = $openSession->start_time;
+            $appointment->endTime = $openSession->end_time;
             $appointment->varSympton = '';
             $appointment->varSymptondesc = '';
 
@@ -78,19 +73,27 @@ class ClinicTokenBooking
 
             $appointment->save();
 
-            return $appointment;
+            return $appointment->setRelation('clinic', $clinic);
         });
     }
 
-    /** That day's first session start to last session end, or the default day window. */
-    private function dayWindow(Clinic $clinic, string $date): array
+    /** A patient can hold one token a day with a doctor at a clinic: the app shows a single booking for them. */
+    private function checkPatientHasNoToken(Clinic $clinic, User $doctor, string $date, ?int $patientId): void
     {
-        $sessions = collect($clinic->sessionsOn($date) ?? [])->sortBy('start')->values();
+        $booked = $patientId === null ? null : Appointment::holdingToken()
+            ->where('patient_id', $patientId)
+            ->where('clinic_id', $clinic->id)
+            ->where('dr_id', $doctor->id)
+            ->where('varAppointment', $date)
+            ->first();
 
-        if ($sessions->isEmpty()) {
-            return [self::DEFAULT_START, self::DEFAULT_END];
+        if ($booked) {
+            throw new ClinicApiException(
+                'ALREADY_BOOKED',
+                'You already have token ' . $booked->token_no . ' with this doctor today. Cancel it to book another one.',
+                409,
+                ['appointment_id' => $booked->id]
+            );
         }
-
-        return [$sessions->first()['start'], $sessions->max('end')];
     }
 }

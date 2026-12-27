@@ -23,6 +23,8 @@ class Appointment extends Model
         'dr_id',
         'clinic_id',
         'token_no',
+        'session_id',
+        'session_number',
         'is_clinic_booking',
         'booked_by',
         'is_present',
@@ -43,6 +45,11 @@ class Appointment extends Model
         'charIsPaid',
         'created_at',
         'updated_at'
+    ];
+
+    protected $casts = [
+        'session_id' => 'integer',
+        'session_number' => 'integer',
     ];
 
     public static function getAcceptedList($patientId = false)
@@ -228,9 +235,39 @@ class Appointment extends Model
     }
 
     /**
+     * The clinic session this token was booked for, with its hours as they were then: a later
+     * change of the clinic's schedule doesn't alter them. All null for a booking made before
+     * clinics had sessions.
+     */
+    public function bookedSession(): array
+    {
+        return [
+            'session_id' => $this->session_id,
+            'session_number' => $this->session_number,
+            'session_start_time' => $this->session_id ? substr($this->startTime, 0, 5) : null, // HH:mm
+            'session_end_time' => $this->session_id ? substr($this->endTime, 0, 5) : null,
+        ];
+    }
+
+    /** A clinic token booking as both apps' booking APIs return it. */
+    public function toTokenBooking(): array
+    {
+        return [
+            'id' => $this->id,
+            'clinic_id' => (int) $this->clinic_id,
+            'doctor_id' => (int) $this->dr_id,
+            'name' => $this->patientDisplayName(),
+            'date' => $this->varAppointment,
+            'token_no' => (int) $this->token_no,
+            'status' => 'booked',
+            ...$this->bookedSession(),
+            'created_at' => $this->created_at->copy()->setTimezone($this->clinic->timezone)->toIso8601String(),
+        ];
+    }
+
+    /**
      * The public page (no login) where the patient follows their clinic token, to share
-     * with them. It shows the queue for the day it is opened, so it is meant for the
-     * appointment date. Null when the booking holds no token.
+     * with them. It is for the token's own session and date. Null when the booking holds no token.
      */
     public function publicTokenUrl(): ?string
     {
@@ -238,11 +275,21 @@ class Appointment extends Model
             return null;
         }
 
-        return route('public.clinic.token', [
+        return route('public.clinic.token', array_filter([
             'clinic' => $this->clinic_id,
             'doctor' => $this->dr_id,
             'token' => $this->token_no,
-        ]);
+            'session' => $this->session_id,
+            'date' => $this->varAppointment,
+        ]));
+    }
+
+    /** Clinic bookings that hold a token: cancelled and rejected ones have given theirs up. */
+    public function scopeHoldingToken($query)
+    {
+        return $query->where('chrIsCanceled', 'N')
+            ->where('chrIsRejected', 'N')
+            ->whereNotNull('token_no');
     }
 
     /** Leaves out tokens booked at a clinic, which aren't time-slot consultations. */

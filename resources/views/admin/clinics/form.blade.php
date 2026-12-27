@@ -7,8 +7,8 @@
     $logoUrl = $clinic->logo_url;
     $selectedState = old('state', $clinic->state);
     $selectedCity = old('city_id', $clinic->city_id);
-    // Hours per day; a day switched off (no sessions) is a holiday.
-    $week = session()->hasOldInput() ? (old('weekly_timings') ?? []) : ($clinic->weeklyHours() ?? []);
+    // Sessions per day; a day switched off (no sessions) is a holiday.
+    $week = session()->hasOldInput() ? (old('weekly_timings') ?? []) : array_column($clinic->weeklyTimingsForApi(), 'sessions', 'day');
     $dayNames = \App\Support\ClinicHours::DAYS;
 @endphp
 
@@ -161,7 +161,7 @@
         <section class="cm-form-section">
             <div>
                 <h2 class="cm-section-heading"><i class="bi bi-clock"></i> Hours &amp; tokens</h2>
-                <p class="cm-section-desc">Consultation hours for each day of the week, and how many patient tokens the clinic issues. Patients can't book tokens on a holiday.</p>
+                <p class="cm-section-desc">The clinic's sessions for each day of the week, and how many tokens a session has. Tokens can only be booked and called while a session is open.</p>
             </div>
             <div>
                 <span class="form-label d-block">Clinic hours</span>
@@ -196,19 +196,19 @@
                 <button type="button" class="btn btn-outline-primary btn-sm mt-3" id="copyMonday">
                     <i class="bi bi-files me-1"></i> Copy Monday to all days
                 </button>
-                <div class="form-text">Switch a day off for a holiday. Add a second session for split shifts, e.g. 9 AM – 1 PM and 4 PM – 8 PM. Leave every day off if you don't want hours shown.</div>
+                <div class="form-text">Switch a day off for a holiday. Add a second session for split shifts, e.g. 9 AM – 1 PM and 4 PM – 8 PM: each session has its own tokens and running token. With every day off, no tokens can be booked.</div>
                 <template id="sessionTemplate">
                     @include('admin.clinics.partials.session-row', ['day' => '__DAY__', 'index' => '__INDEX__', 'session' => []])
                 </template>
 
                 <div class="mt-4" style="max-width: 280px;">
-                    <label for="max_tokens" class="form-label">Max tokens per day<span class="cm-optional">Optional</span></label>
+                    <label for="max_tokens" class="form-label">Max tokens per session<span class="cm-optional">Optional</span></label>
                     <div class="input-group has-validation">
                         <input type="number" id="max_tokens" name="max_tokens" min="1" max="1000" step="1" inputmode="numeric" class="form-control @error('max_tokens') is-invalid @enderror" value="{{ old('max_tokens', $clinic->max_tokens) }}" placeholder="e.g. 100">
                         <span class="input-group-text">tokens</span>
                         @error('max_tokens')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                    <div class="form-text">Applies to each doctor: every doctor gets their own tokens 1 to this number. Leave blank for no daily limit.</div>
+                    <div class="form-text">Applies to each doctor: in every session a doctor gets their own tokens 1 to this number. Leave blank for no limit.</div>
                 </div>
             </div>
         </section>
@@ -216,7 +216,7 @@
         <section class="cm-form-section">
             <div>
                 <h2 class="cm-section-heading"><i class="bi bi-toggle-on"></i> Status</h2>
-                <p class="cm-section-desc">Mark clinics you no longer work with as inactive instead of deleting them.</p>
+                <p class="cm-section-desc">An inactive clinic is closed for tokens and hidden from patients. Its weekly hours are kept for when it opens again.</p>
             </div>
             <div>
                 <div class="form-check form-switch d-flex align-items-center gap-2 ps-0">
@@ -242,7 +242,7 @@
 @include('admin.clinics.partials.form-scripts')
 <script>
     (function () {
-        // Clinic hours per day: a switch per day (off = holiday) with up to 3 sessions.
+        // Clinic hours per day: a switch per day (off = holiday) with up to MAX_SESSIONS_PER_DAY sessions.
         var week = document.getElementById('weekHours');
         var template = document.getElementById('sessionTemplate');
         var maxSessions = {{ \App\Support\ClinicHours::MAX_SESSIONS_PER_DAY }};
@@ -252,16 +252,29 @@
             var wrapper = document.createElement('div');
             wrapper.innerHTML = template.innerHTML.replace(/__DAY__/g, dayEl.dataset.day).replace(/__INDEX__/g, String(nextIndex++)).trim();
             var row = wrapper.firstElementChild;
-            var inputs = row.querySelectorAll('input');
-            inputs[0].value = session ? session.start : '';
-            inputs[1].value = session ? session.end : '';
+            setHours(row, session);
             dayEl.querySelector('[data-day-sessions]').appendChild(row);
             return row;
         }
 
+        function hoursOf(row) {
+            var inputs = row.querySelectorAll('input[type="time"]');
+            return { start: inputs[0].value, end: inputs[1].value };
+        }
+
+        function setHours(row, session) {
+            var inputs = row.querySelectorAll('input[type="time"]');
+            inputs[0].value = session ? session.start : '';
+            inputs[1].value = session ? session.end : '';
+        }
+
+        function rowsOf(dayEl) {
+            return Array.prototype.slice.call(dayEl.querySelectorAll('[data-session-row]'));
+        }
+
         function sync(dayEl) {
             var open = dayEl.querySelector('[data-day-open]').checked;
-            var count = dayEl.querySelectorAll('[data-session-row]').length;
+            var count = rowsOf(dayEl).length;
             dayEl.querySelector('[data-day-closed]').hidden = open;
             dayEl.querySelector('[data-day-sessions]').hidden = !open;
             var add = dayEl.querySelector('[data-add-session]');
@@ -269,13 +282,6 @@
             add.disabled = count >= maxSessions;
             // Disabled inputs aren't posted, so a day switched off is saved as a holiday.
             dayEl.querySelectorAll('[data-session-row] input').forEach(function (input) { input.disabled = !open; });
-        }
-
-        function sessionsOf(dayEl) {
-            return Array.prototype.map.call(dayEl.querySelectorAll('[data-session-row]'), function (row) {
-                var inputs = row.querySelectorAll('input');
-                return { start: inputs[0].value, end: inputs[1].value };
-            });
         }
 
         week.addEventListener('change', function (event) {
@@ -309,13 +315,23 @@
         document.getElementById('copyMonday').addEventListener('click', function () {
             var monday = week.querySelector('[data-day="monday"]');
             var open = monday.querySelector('[data-day-open]').checked;
-            var sessions = sessionsOf(monday);
+            var sessions = rowsOf(monday).map(hoursOf);
             week.querySelectorAll('[data-day]').forEach(function (dayEl) {
                 if (dayEl === monday) {
                     return;
                 }
-                dayEl.querySelector('[data-day-sessions]').innerHTML = '';
-                sessions.forEach(function (session) { addRow(dayEl, session); });
+                // The day's own rows are reused, those with the same hours first, so its saved sessions keep their ids.
+                var rows = rowsOf(dayEl);
+                var same = sessions.map(function (session) {
+                    return rows.find(function (row) { return hoursOf(row).start === session.start && hoursOf(row).end === session.end; });
+                });
+                var spare = rows.filter(function (row) { return same.indexOf(row) === -1; });
+                sessions.forEach(function (session, i) {
+                    var row = same[i] || spare.shift() || addRow(dayEl, null);
+                    setHours(row, session);
+                    dayEl.querySelector('[data-day-sessions]').appendChild(row);
+                });
+                spare.forEach(function (row) { row.remove(); });
                 dayEl.querySelector('[data-day-open]').checked = open && sessions.length > 0;
                 sync(dayEl);
             });

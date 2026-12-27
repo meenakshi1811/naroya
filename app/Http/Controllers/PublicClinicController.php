@@ -2,22 +2,22 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Appointment;
 use App\Models\Clinic;
-use App\Models\ClinicTokenQueue;
+use App\Models\ClinicSession;
 use App\Models\User;
-use Carbon\Carbon;
+use App\Support\ClinicQueue;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 
 /**
  * Public, read-only token page (no login). Clinic staff book a token and send the
- * patient their link, /clinic/{clinic}/doctor/{doctor}/token/{token}, which shows the
- * doctor's running token next to the patient's own. It never shows who holds a token.
+ * patient their link, /clinic/{clinic}/doctor/{doctor}/token/{token}?session=&date=, which
+ * shows the running token of that session next to the patient's own. It never shows who holds
+ * a token.
  */
 class PublicClinicController extends Controller
 {
-    /** Seconds the doctor's queue is cached: every open page polls it, and tokens move slowly. */
+    /** Seconds a queue is cached: every open page polls it, and tokens move slowly. */
     private const QUEUE_TTL = 5;
 
     /**
@@ -38,8 +38,9 @@ class PublicClinicController extends Controller
             'doctor' => null,
             'doctors' => $doctors,
             'status' => null,
+            'session' => null,
             'boardUrl' => null,
-            'date' => Carbon::now(),
+            'date' => $clinic->localNow(),
         ]);
     }
 
@@ -55,14 +56,14 @@ class PublicClinicController extends Controller
         return $this->page($clinic, $doctor, $token);
     }
 
-    /** GET /clinic/{clinic}/doctor/{doctor}/board?token=: the same status as JSON, polled by the page. */
+    /** GET /clinic/{clinic}/doctor/{doctor}/board?token=&session=&date=: the same status as JSON, polled by the page. */
     public function boardJson(int $clinic, int $doctor): JsonResponse
     {
         $clinic = $this->activeClinic($clinic);
         $doctor = $this->clinicDoctors($clinic)->firstWhere('id', $doctor) ?? abort(404);
         $token = request()->integer('token') ?: null;
 
-        return response()->json($this->status($clinic, $doctor, $token))
+        return response()->json($this->status($clinic, $doctor, $this->session($clinic), $token))
             ->header('Cache-Control', 'no-store');
     }
 
@@ -75,34 +76,61 @@ class PublicClinicController extends Controller
             abort(404);
         }
 
+        $session = $this->session($clinic);
+
         return response()->view('public.clinic-tokens', [
             'clinic' => $clinic,
             'doctor' => $doctor,
             'doctors' => collect(),
-            'status' => $this->status($clinic, $doctor, $token),
+            'session' => $session,
+            'status' => $this->status($clinic, $doctor, $session, $token),
             'boardUrl' => route('public.clinic.board', array_filter([
                 'clinic' => $clinic->id,
                 'doctor' => $doctor->id,
                 'token' => $token,
+                ...request()->only(['session', 'date']),
             ])),
-            'date' => Carbon::now(),
+            'date' => $clinic->localNow(),
         ]);
     }
 
     /**
-     * Today's running token and, for a patient's link, where their token stands:
+     * The session of today the page is about: the link's own, else the open one, else the next one,
+     * else the last. Null when the clinic has none today.
+     */
+    private function session(Clinic $clinic): ?ClinicSession
+    {
+        $sessions = $clinic->sessionsOn($clinic->today());
+
+        return $sessions->firstWhere('id', request()->integer('session'))
+            ?? $clinic->openSession()
+            ?? $sessions->first(fn (ClinicSession $session) => $clinic->sessionStatus($session) === 'upcoming')
+            ?? $sessions->last();
+    }
+
+    /** Whether the page shows the very session and date the link names. Links made before sessions name neither. */
+    private function isLinkFor(?ClinicSession $session, string $date): bool
+    {
+        $linkSession = request()->integer('session');
+        $linkDate = request()->query('date');
+
+        return (! $linkSession || $linkSession === $session?->id) && (! $linkDate || $linkDate === $date);
+    }
+
+    /**
+     * The session's running token today and, for a patient's link, where their token stands:
      * waiting (with how many patients are ahead), now being served, already passed,
      * or not booked today.
      */
-    private function status(Clinic $clinic, User $doctor, ?int $token): array
+    private function status(Clinic $clinic, User $doctor, ?ClinicSession $session, ?int $token): array
     {
-        $date = Carbon::now()->toDateString();
-        [$running, $booked] = $this->queue($clinic, $doctor, $date);
+        $date = $clinic->today();
+        [$running, $booked] = $session ? $this->queue($clinic, $doctor, $date, $session) : [0, []];
 
         $mine = null;
         if ($token !== null) {
             $state = match (true) {
-                ! in_array($token, $booked, true) => 'not_booked',
+                ! in_array($token, $booked, true) || ! $this->isLinkFor($session, $date) => 'not_booked',
                 $running === $token => 'serving',
                 $running > $token => 'passed',
                 default => 'waiting',
@@ -120,35 +148,24 @@ class PublicClinicController extends Controller
 
         return [
             'date' => $date,
+            'session_id' => $session?->id,
             'running_token' => $running,
             'my_token' => $mine,
-            'updated_at' => Carbon::now()->format('g:i:s A'),
+            'updated_at' => $clinic->localNow()->format('g:i:s A'),
         ];
     }
 
-    /** The doctor's running token and booked token numbers today (cancelled and rejected ones are free). */
-    private function queue(Clinic $clinic, User $doctor, string $date): array
+    /** The session's running token and booked token numbers today. */
+    private function queue(Clinic $clinic, User $doctor, string $date, ClinicSession $session): array
     {
         return Cache::remember(
-            "public_clinic_queue:{$clinic->id}:{$doctor->id}:{$date}",
+            "public_clinic_queue:{$clinic->id}:{$doctor->id}:{$date}:{$session->id}",
             self::QUEUE_TTL,
-            fn () => [
-                (int) ClinicTokenQueue::where('clinic_id', $clinic->id)
-                    ->where('doctor_id', $doctor->id)
-                    ->where('queue_date', $date)
-                    ->value('current_token'),
-                Appointment::where('clinic_id', $clinic->id)
-                    ->where('dr_id', $doctor->id)
-                    ->where('varAppointment', $date)
-                    ->where('chrIsCanceled', 'N')
-                    ->where('chrIsRejected', 'N')
-                    ->whereNotNull('token_no')
-                    ->pluck('token_no')
-                    ->map(fn ($number) => (int) $number)
-                    ->unique()
-                    ->values()
-                    ->all(),
-            ]
+            function () use ($clinic, $doctor, $date, $session) {
+                $queue = new ClinicQueue($clinic, $doctor->id, $date, $session->id);
+
+                return [$queue->runningToken(), $queue->tokens()['booked']];
+            }
         );
     }
 

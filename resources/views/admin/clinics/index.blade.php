@@ -133,13 +133,13 @@
                                                 <span>{{ $label }}</span>
                                             @endforeach
                                         </div>
-                                    @elseif($clinic->isClosedOn(now()))
+                                    @elseif($clinic->sessions->isNotEmpty())
                                         <span class="cm-muted">Holiday today</span>
                                     @else
-                                        <span class="cm-muted">—</span>
+                                        <span class="cm-badge cm-badge-amber" title="Tokens can't be booked until hours are set">No hours set</span>
                                     @endif
                                     @if($clinic->max_tokens)
-                                        <div class="cm-small cm-muted cm-nowrap">Max {{ number_format($clinic->max_tokens) }} tokens/day</div>
+                                        <div class="cm-small cm-muted cm-nowrap">Max {{ number_format($clinic->max_tokens) }} tokens/session</div>
                                     @endif
                                 </td>
                                 <td class="cm-nowrap">

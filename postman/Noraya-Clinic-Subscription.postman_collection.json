@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Noraya – Clinic sign-up & subscription",
-    "description": "Clinic owner sign-up and the auto-renewing Razorpay subscription (30-day trial with an upfront fee).\n\nSet the collection variables base_url and, after sign-up step 1 or /login, token. Flow: Sign up → Add clinic → Plans → Create → (Razorpay checkout in the app) → Verify → Details.\n\nErrors return {\"success\": false, \"code\": \"…\", \"message\": \"…\"}. Verify failures also return a reference for support and the current subscription in data.\n\nA clinic that signed up itself can use the other doctor-app APIs only while its subscription is active; otherwise they answer 403 with code subscription_inactive.",
+    "description": "Clinic owner sign-up and the auto-renewing Razorpay subscription (30-day trial with an upfront fee).\n\nSet the collection variables base_url and, after sign-up step 1 or /login, token. Flow: Sign up → Add clinic → Plans → Create → (Razorpay checkout in the app) → Verify → Details.\n\nErrors return {\"success\": false, \"code\": \"…\", \"message\": \"…\"}. Verify failures also return a reference for support and the current subscription in data.\n\nA clinic that signed up itself can use the other doctor-app APIs only while its subscription is active; otherwise they answer 403 with code subscription_inactive.\n\nThe clinic's hours are weekly sessions, each with a session_id. Booking and running tokens per session: see the \"Clinic sessions & tokens\" collection.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -76,7 +76,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Account created. Now add your clinic details.\",\n  \"data\": {\n    \"user\": { \"id\": 51, \"first_name\": \"Ravi\", \"surname\": \"Sharma\", \"email\": \"ravi@gmail.com\", \"country_code\": \"+91\", \"mobile\": \"9876543210\", \"language_ids\": [1, 2], \"languages\": [{ \"id\": 1, \"language_name\": \"English\" }, { \"id\": 2, \"language_name\": \"Hindi\" }] },\n    \"role\": \"doctor\",\n    \"clinic_id\": null,\n    \"next_step\": \"clinic_details\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 31536000,\n    \"access_token\": \"<token>\",\n    \"refresh_token\": \"<refresh token>\"\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Account created. Now add your clinic details.\",\n  \"data\": {\n    \"user\": {\n      \"id\": 51,\n      \"first_name\": \"Ravi\",\n      \"surname\": \"Sharma\",\n      \"email\": \"ravi@gmail.com\",\n      \"country_code\": \"+91\",\n      \"mobile\": \"9876543210\",\n      \"language_ids\": [\n        1,\n        2\n      ],\n      \"languages\": [\n        {\n          \"id\": 1,\n          \"language_name\": \"English\"\n        },\n        {\n          \"id\": 2,\n          \"language_name\": \"Hindi\"\n        }\n      ]\n    },\n    \"role\": \"doctor\",\n    \"clinic_id\": null,\n    \"next_step\": \"clinic_details\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": 31536000,\n    \"access_token\": \"<token>\",\n    \"refresh_token\": \"<refresh token>\"\n  }\n}"
         }
       ]
     },
@@ -104,7 +104,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"success\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [1, 2],\n    \"languages\": [\n      { \"id\": 1, \"language_name\": \"English\" },\n      { \"id\": 2, \"language_name\": \"Hindi\" }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [\n      1,\n      2\n    ],\n    \"languages\": [\n      {\n        \"id\": 1,\n        \"language_name\": \"English\"\n      },\n      {\n        \"id\": 2,\n        \"language_name\": \"Hindi\"\n      }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
         }
       ]
     },
@@ -140,7 +140,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Profile updated.\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [1, 2],\n    \"languages\": [\n      { \"id\": 1, \"language_name\": \"English\" },\n      { \"id\": 2, \"language_name\": \"Hindi\" }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Profile updated.\",\n  \"data\": {\n    \"id\": 51,\n    \"first_name\": \"Ravi\",\n    \"surname\": \"Sharma\",\n    \"email\": \"ravi@gmail.com\",\n    \"country_code\": \"+91\",\n    \"mobile\": \"9876543210\",\n    \"phone\": \"+919876543210\",\n    \"language_ids\": [\n      1,\n      2\n    ],\n    \"languages\": [\n      {\n        \"id\": 1,\n        \"language_name\": \"English\"\n      },\n      {\n        \"id\": 2,\n        \"language_name\": \"Hindi\"\n      }\n    ],\n    \"role\": \"doctor\",\n    \"clinic_id\": 10\n  }\n}"
         },
         {
           "name": "Wrong current password",
@@ -152,7 +152,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Your current password is not correct.\",\n  \"data\": {\n    \"error\": \"Your current password is not correct.\"\n  }\n}"
+          "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_REQUEST\",\n  \"message\": \"Your current password is not correct.\",\n  \"data\": {\n    \"error\": \"Your current password is not correct.\"\n  }\n}"
         }
       ]
     },
@@ -214,13 +214,13 @@
               "key": "status",
               "value": "1",
               "type": "text",
-              "description": "1 active (default), 0 inactive"
+              "description": "1 open (default), 0 temporarily closed"
             },
             {
               "key": "max_tokens",
               "value": "40",
               "type": "text",
-              "description": "tokens per doctor per day; leave out for no limit"
+              "description": "tokens per doctor in each session; leave out for no limit"
             },
             {
               "key": "timings[monday][start]",
@@ -243,13 +243,23 @@
               "type": "text"
             },
             {
-              "key": "timings[wednesday][start]",
+              "key": "timings[wednesday][0][start]",
               "value": "09:00",
               "type": "text"
             },
             {
-              "key": "timings[wednesday][end]",
-              "value": "18:00",
+              "key": "timings[wednesday][0][end]",
+              "value": "13:00",
+              "type": "text"
+            },
+            {
+              "key": "timings[wednesday][1][start]",
+              "value": "16:00",
+              "type": "text"
+            },
+            {
+              "key": "timings[wednesday][1][end]",
+              "value": "20:00",
               "type": "text"
             },
             {
@@ -290,7 +300,7 @@
             }
           ]
         },
-        "description": "Multipart, with the step-1 token. clinic_photo is optional (image, up to 5 MB). The city must belong to the state.\n\nstatus (optional): 1 active (default) / 0 inactive. An inactive clinic is hidden from patients and its token screens stop.\nmax_tokens (optional): tokens each doctor gives per day, 1-1000; leave out for no limit.\ntimings (optional): hours per day, keys monday..sunday (or mon..sun). Multipart: timings[monday][start]=09:00 and timings[monday][end]=18:00. A day you leave out, or send empty, is a holiday (here: sunday). Split shifts: timings[wednesday][0][start], timings[wednesday][1][start], ... (max 3 per day). Times as 09:00 / 18:30 (24-hour) or 9 AM / 6:30 PM. timings may also be one JSON string, e.g. {\"mon\":{\"start\":\"09:00\",\"end\":\"18:00\"}}."
+        "description": "Multipart, with the step-1 token. clinic_photo is optional (image, up to 5 MB). The city must belong to the state.\n\nstatus (optional): 1 open (default) / 0 temporarily closed. A closed clinic is hidden from patients and takes no tokens; its hours are kept.\nmax_tokens (optional): tokens each doctor gives in one session, 1-1000; leave out for no limit.\ntimings (optional): the sessions of each weekday, keys monday..sunday (or mon..sun), max 2 per day. One session: timings[monday][start]=09:00 and timings[monday][end]=18:00. Two sessions: timings[wednesday][0][start], timings[wednesday][0][end], timings[wednesday][1][start], timings[wednesday][1][end]. A day you leave out, or send empty, is a holiday (here: sunday). Times as 09:00 / 18:30 (24-hour) or 9 AM / 6:30 PM. timings may also be one JSON string, e.g. {\"mon\":{\"start\":\"09:00\",\"end\":\"18:00\"}}.\nTokens can only be booked while a session is open, so a clinic without hours takes no tokens.\n\nThe response has a session_id for every session: the same id every week. The token APIs use it (see the \"Clinic sessions & tokens\" collection)."
       },
       "response": [
         {
@@ -303,19 +313,19 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Clinic registered. Choose a subscription plan to continue.\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 40,\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true,\n    \"next_step\": \"subscription\"\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Clinic registered. Choose a subscription plan to continue.\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 40,\n      \"timezone\": \"Asia/Kolkata\",\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 41,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 42,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 43,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"13:00\"\n            },\n            {\n              \"session_id\": 44,\n              \"session_number\": 2,\n              \"start\": \"16:00\",\n              \"end\": \"20:00\"\n            }\n          ],\n          \"label\": \"9 AM – 1 PM, 4 PM – 8 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 45,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 46,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 47,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true,\n    \"next_step\": \"subscription\"\n  }\n}"
         },
         {
           "name": "Invalid hours",
-          "status": "Bad Request",
-          "code": 400,
+          "status": "Unprocessable Content",
+          "code": 422,
           "header": [
             {
               "key": "Content-Type",
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"On Monday the closing time must be after the opening time.\",\n  \"data\": {\n    \"error\": \"On Monday the closing time must be after the opening time.\"\n  }\n}"
+          "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_TIME\",\n  \"message\": \"On Monday the closing time must be after the opening time.\",\n  \"data\": {\n    \"error\": \"On Monday the closing time must be after the opening time.\"\n  }\n}"
         }
       ]
     },
@@ -330,7 +340,7 @@
           }
         ],
         "url": "{{base_url}}/clinic/details",
-        "description": "The logged-in doctor's clinic with the step-2 fields, to show the edit screen. can_edit is true only for the clinic owner. Works without a subscription."
+        "description": "The logged-in doctor's clinic with the step-2 fields, to fill the edit screen. can_edit is true only for the clinic owner. timings always has all 7 days; sessions are in time order, with their session_id (send it back when you edit) and session_number (1 or 2, for display). Works without a subscription."
       },
       "response": [
         {
@@ -343,7 +353,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 40,\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 40,\n      \"timezone\": \"Asia/Kolkata\",\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 41,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 42,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 43,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"13:00\"\n            },\n            {\n              \"session_id\": 44,\n              \"session_number\": 2,\n              \"start\": \"16:00\",\n              \"end\": \"20:00\"\n            }\n          ],\n          \"label\": \"9 AM – 1 PM, 4 PM – 8 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 45,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 46,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 47,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true\n  }\n}"
         }
       ]
     },
@@ -372,63 +382,51 @@
               "type": "text"
             },
             {
-              "key": "timings[monday][start]",
+              "key": "timings[monday]",
+              "value": "",
+              "type": "text",
+              "description": "empty = holiday"
+            },
+            {
+              "key": "timings[wednesday][0][session_id]",
+              "value": "43",
+              "type": "text",
+              "description": "from GET clinic/details"
+            },
+            {
+              "key": "timings[wednesday][0][start]",
               "value": "09:00",
               "type": "text"
             },
             {
-              "key": "timings[monday][end]",
-              "value": "18:00",
+              "key": "timings[wednesday][0][end]",
+              "value": "13:00",
               "type": "text"
             },
             {
-              "key": "timings[tuesday][start]",
-              "value": "09:00",
+              "key": "timings[wednesday][1][session_id]",
+              "value": "44",
               "type": "text"
             },
             {
-              "key": "timings[tuesday][end]",
-              "value": "18:00",
+              "key": "timings[wednesday][1][start]",
+              "value": "16:30",
               "type": "text"
             },
             {
-              "key": "timings[wednesday][start]",
-              "value": "09:00",
+              "key": "timings[wednesday][1][end]",
+              "value": "20:00",
               "type": "text"
             },
             {
-              "key": "timings[wednesday][end]",
-              "value": "18:00",
-              "type": "text"
+              "key": "timings[sunday][start]",
+              "value": "10:00",
+              "type": "text",
+              "description": "no session_id = a new session"
             },
             {
-              "key": "timings[thursday][start]",
-              "value": "09:00",
-              "type": "text"
-            },
-            {
-              "key": "timings[thursday][end]",
-              "value": "18:00",
-              "type": "text"
-            },
-            {
-              "key": "timings[friday][start]",
-              "value": "09:00",
-              "type": "text"
-            },
-            {
-              "key": "timings[friday][end]",
-              "value": "18:00",
-              "type": "text"
-            },
-            {
-              "key": "timings[saturday][start]",
-              "value": "09:00",
-              "type": "text"
-            },
-            {
-              "key": "timings[saturday][end]",
-              "value": "18:00",
+              "key": "timings[sunday][end]",
+              "value": "13:00",
               "type": "text"
             },
             {
@@ -481,7 +479,7 @@
             }
           ]
         },
-        "description": "Multipart. Only the clinic owner can update (others get 403). Send only the fields to change; the rest stay as they are. state_id and city_id go together. Send max_tokens empty to remove the limit.\ntimings replaces the whole week: send every open day; days left out become holidays. Send timings empty to clear the hours.\nSame fields and response as step 2. Works without a subscription."
+        "description": "Multipart. Only the clinic owner can update (others get 403). Send only the fields to change; the rest stay as they are. state_id and city_id go together. Send max_tokens empty to remove the limit.\n\ntimings: send only the days that change.\n- A day you leave out stays as it is. An empty day (timings[monday]=) becomes a holiday.\n- A day you send replaces all sessions of that day (max 2).\n- Send the session_id of a session you keep or change, so it stays the same session. Without session_id a session is a new one, unless its hours are exactly those of a saved session.\n\nstatus=0 closes the clinic for now, status=1 opens it again; the hours are kept.\n\nErrors: 422 INVALID_DAY, INVALID_TIME or INVALID_SESSION. 409 SESSION_HAS_BOOKINGS if patients hold a token in a session you remove, shorten or move, or a token above the new max_tokens: cancel or clear those tokens first. After any error nothing is saved.\n\nSame response as step 2. Works without a subscription."
       },
       "response": [
         {
@@ -494,7 +492,31 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Clinic details updated.\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 50,\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Clinic details updated.\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 10,\n      \"name\": \"Sharma Clinic\",\n      \"address\": \"12 MG Road\",\n      \"state_id\": 1,\n      \"state_name\": \"Maharashtra\",\n      \"city_id\": 2,\n      \"city_name\": \"Pune\",\n      \"pincode\": \"411001\",\n      \"image\": null,\n      \"status\": 1,\n      \"max_tokens\": 50,\n      \"timezone\": \"Asia/Kolkata\",\n      \"is_open_today\": true,\n      \"timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 42,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 43,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"13:00\"\n            },\n            {\n              \"session_id\": 44,\n              \"session_number\": 2,\n              \"start\": \"16:30\",\n              \"end\": \"20:00\"\n            }\n          ],\n          \"label\": \"9 AM – 1 PM, 4:30 PM – 8 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 45,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 46,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 47,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"18:00\"\n            }\n          ],\n          \"label\": \"9 AM – 6 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 48,\n              \"session_number\": 1,\n              \"start\": \"10:00\",\n              \"end\": \"13:00\"\n            }\n          ],\n          \"label\": \"10 AM – 1 PM\"\n        }\n      ]\n    },\n    \"speciality_id\": 2,\n    \"qualification\": \"MBBS, MD\",\n    \"clinic_id\": 10,\n    \"can_edit\": true\n  }\n}"
+        },
+        {
+          "name": "Patients hold tokens",
+          "status": "Conflict",
+          "code": 409,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": false,\n  \"code\": \"SESSION_HAS_BOOKINGS\",\n  \"message\": \"Patients have booked tokens for Wednesday 9 AM – 1 PM. Cancel or clear those tokens before changing it.\",\n  \"data\": {\n    \"error\": \"Patients have booked tokens for Wednesday 9 AM – 1 PM. Cancel or clear those tokens before changing it.\"\n  }\n}"
+        },
+        {
+          "name": "Wrong session_id",
+          "status": "Unprocessable Content",
+          "code": 422,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_SESSION\",\n  \"message\": \"Session 43 is not one of this clinic's Tuesday sessions. Please reload the hours and try again.\",\n  \"data\": {\n    \"error\": \"Session 43 is not one of this clinic's Tuesday sessions. Please reload the hours and try again.\"\n  }\n}"
         },
         {
           "name": "Not the owner",
@@ -506,7 +528,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"message\": \"Only the clinic owner can change the clinic details.\",\n  \"data\": {\n    \"error\": \"Only the clinic owner can change the clinic details.\"\n  }\n}"
+          "body": "{\n  \"success\": false,\n  \"code\": \"FORBIDDEN\",\n  \"message\": \"Only the clinic owner can change the clinic details.\",\n  \"data\": {\n    \"error\": \"Only the clinic owner can change the clinic details.\"\n  }\n}"
         }
       ]
     },

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ClinicApiException;
+use App\Http\Controllers\Concerns\ServesClinicApps;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicTokenQueue;
@@ -20,27 +22,24 @@ use Illuminate\Support\Facades\Validator;
  */
 class ClinicAppointmentController extends Controller
 {
+    use ServesClinicApps;
+
     /**
-     * POST /api/patient/send-request-clinic with clinic_id, doctor_id, token_no,
-     * optional name and optional date (Y-m-d, today or later; default today).
+     * POST /api/patient/send-request-clinic with clinic_id, doctor_id, session_id (from
+     * /api/clinic-sessions), token_no and optional name. Books the token in today's session, which
+     * must be open. A patient can hold one token a day with a doctor at a clinic.
      */
     public function sendRequest(Request $request): JsonResponse
     {
-        // AuthenticateToken has already verified this token.
-        $patient = Patients::find(decrypt($request->bearerToken())['id'] ?? null);
-
-        if (! $patient) {
-            return $this->error('Unauthorized request', 401);
-        }
+        $patient = $this->patient($request);
 
         $validator = Validator::make($request->all(), [
             'clinic_id' => 'required|integer',
             'doctor_id' => 'required|integer',
             'token_no' => 'required|integer|min:1',
             'name' => 'nullable|string|max:255',
-            'date' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+            'date' => 'nullable|date_format:Y-m-d', // sent by older app versions
         ], [
-            'date.after_or_equal' => 'date must be today or a later date.',
             'date.date_format' => 'date must be in Y-m-d format.',
         ]);
 
@@ -48,53 +47,35 @@ class ClinicAppointmentController extends Controller
             return $this->error($validator->errors()->first());
         }
 
-        $clinic = Clinic::where('is_active', true)->find((int) $request->input('clinic_id'));
-
-        if (! $clinic) {
-            return $this->error('Clinic not found.');
-        }
+        $clinic = Clinic::find((int) $request->input('clinic_id'))
+            ?? throw new ClinicApiException('INVALID_SESSION', 'Clinic not found.');
 
         $doctor = User::doctors()
             ->whereKey((int) $request->input('doctor_id'))
             ->where('clinic_id', $clinic->id)
             ->where('chrApproval', 'Y')
-            ->first();
+            ->first() ?? throw new ClinicApiException('INVALID_SESSION', 'This doctor is not part of the selected clinic.');
 
-        if (! $doctor) {
-            return $this->error('This doctor is not part of the selected clinic.');
+        if ($request->filled('date') && $request->input('date') !== $clinic->today()) {
+            throw ClinicApiException::staleDate();
         }
 
-        $date = $request->input('date') ?: Carbon::now()->toDateString();
-
-        if ($clinic->isClosedOn($date)) {
-            return $this->error($clinic->name . ' is closed on ' . Carbon::parse($date)->englishDayOfWeek . '. Please choose another date.');
-        }
+        $session = $this->openSessionFrom($request, $clinic);
 
         // The posted name is the patient's name for this booking only; the name they
         // registered with stays as it is.
         $postedName = trim((string) $request->input('name', ''));
-        $tokenNo = (int) $request->input('token_no');
 
-        $appointment = app(ClinicTokenBooking::class)->book(
-            $clinic,
-            $doctor,
-            $date,
-            $tokenNo,
-            [
-                'patient_id' => $patient->id,
-                'patient_name' => $postedName !== '' ? $postedName : null,
-            ]
-        );
-
-        if (is_string($appointment)) {
-            return $this->error($appointment);
-        }
+        $appointment = app(ClinicTokenBooking::class)->book($clinic, $doctor, $session, (int) $request->input('token_no'), [
+            'patient_id' => $patient->id,
+            'patient_name' => $postedName !== '' ? $postedName : null,
+        ]);
 
         if ($doctor->fcm_token) {
             (new NotificationController())->sendPushNotification(
                 $doctor->fcm_token,
                 'New Appointment Request',
-                'You have a new appointment request from ' . $appointment->patientDisplayName() . ' (token ' . $tokenNo . ')',
+                'You have a new appointment request from ' . $appointment->patientDisplayName() . ' (token ' . $appointment->token_no . ', ' . $session->label() . ')',
                 'doctor',
                 [
                     'type' => 'new_appointment_request',
@@ -104,31 +85,25 @@ class ClinicAppointmentController extends Controller
             );
         }
 
-        return response()->json([
-            'message' => 'Appointment request sent!',
-            'data' => [
-                'appointment' => $appointment,
-                'patient_name' => $appointment->patientDisplayName(),
-                'token_no' => $tokenNo,
-                'token_url' => $appointment->publicTokenUrl(),
-                'clinic' => ['id' => $clinic->id, 'name' => $clinic->name],
-            ],
-        ], 200);
+        return $this->success([
+            // The booking's own columns first, as older app versions read them.
+            'appointment' => array_merge($appointment->attributesToArray(), $appointment->toTokenBooking()),
+            'patient_name' => $appointment->patientDisplayName(),
+            'token_no' => (int) $appointment->token_no,
+            'token_url' => $appointment->publicTokenUrl(),
+            'clinic' => ['id' => $clinic->id, 'name' => $clinic->name],
+        ], 'Token booked');
     }
 
     /**
      * GET|POST /api/patient/my-clinic-tokens with optional clinic_id, doctor_id and date (Y-m-d).
      * The logged-in patient's booked clinic tokens: upcoming ones (today onward) by default,
-     * or only the given date. Each comes with its appointment_id, needed to cancel it.
+     * or only the given date. Each comes with its appointment_id, needed to cancel it, the session
+     * and hours it was booked for, and that session's running token.
      */
     public function myTokens(Request $request): JsonResponse
     {
-        // AuthenticateToken has already verified this token.
-        $patient = Patients::find(decrypt($request->bearerToken())['id'] ?? null);
-
-        if (! $patient) {
-            return $this->error('Unauthorized request', 401);
-        }
+        $patient = $this->patient($request);
 
         $validator = Validator::make($request->all(), [
             'clinic_id' => 'nullable|integer',
@@ -142,12 +117,9 @@ class ClinicAppointmentController extends Controller
             return $this->error($validator->errors()->first());
         }
 
-        $appointments = Appointment::query()
+        $appointments = Appointment::holdingToken()
             ->where('patient_id', $patient->id)
             ->whereNotNull('clinic_id')
-            ->whereNotNull('token_no')
-            ->where('chrIsCanceled', 'N')
-            ->where('chrIsRejected', 'N')
             ->when(
                 $request->filled('date'),
                 fn ($query) => $query->where('varAppointment', $request->input('date')),
@@ -157,20 +129,23 @@ class ClinicAppointmentController extends Controller
             ->when($request->filled('doctor_id'), fn ($query) => $query->where('dr_id', (int) $request->input('doctor_id')))
             ->with(['clinic:id,name', 'doctor:id,name,surname', 'patient:id,name,lastname'])
             ->orderBy('varAppointment')
+            ->orderBy('startTime')
             ->orderBy('token_no')
             ->get();
 
-        // Running token for each clinic, doctor and date in one query.
+        // The running token of each booking's queue, in one query.
+        $queueKey = fn ($clinicId, $doctorId, $date, $sessionId) => $clinicId . '|' . $doctorId . '|' . Carbon::parse($date)->toDateString() . '|' . (int) $sessionId;
         $runningTokens = ClinicTokenQueue::whereIn('clinic_id', $appointments->pluck('clinic_id')->unique())
             ->whereIn('doctor_id', $appointments->pluck('dr_id')->unique())
             ->whereIn('queue_date', $appointments->pluck('varAppointment')->unique())
             ->get()
             ->mapWithKeys(fn (ClinicTokenQueue $queue) => [
-                $queue->clinic_id . '|' . $queue->doctor_id . '|' . Carbon::parse($queue->queue_date)->toDateString() => (int) $queue->current_token,
+                $queueKey($queue->clinic_id, $queue->doctor_id, $queue->queue_date, $queue->session_id) => $queue->current_token,
             ]);
 
         $tokens = $appointments->map(fn (Appointment $appointment) => [
             'appointment_id' => $appointment->id,
+            'name' => $appointment->patientDisplayName(),
             'patient_name' => $appointment->patientDisplayName(),
             'token_no' => (int) $appointment->token_no,
             'date' => $appointment->varAppointment,
@@ -178,17 +153,15 @@ class ClinicAppointmentController extends Controller
             'clinic_name' => $appointment->clinic?->name,
             'doctor_id' => (int) $appointment->dr_id,
             'doctor_name' => $appointment->doctor ? trim($appointment->doctor->name . ' ' . ($appointment->doctor->surname ?? '')) : null,
-            'status' => $appointment->chrIsAccepted === 'Y' ? 'accepted' : 'pending',
-            'running_token' => $runningTokens[$appointment->clinic_id . '|' . $appointment->dr_id . '|' . $appointment->varAppointment] ?? 0,
+            'status' => 'booked',
+            ...$appointment->bookedSession(),
+            'running_token' => $runningTokens[$queueKey($appointment->clinic_id, $appointment->dr_id, $appointment->varAppointment, $appointment->session_id)] ?? 0,
             'token_url' => $appointment->publicTokenUrl(),
         ])->values();
 
-        return response()->json([
-            'message' => 'success',
-            'data' => [
-                'tokens' => $tokens,
-            ],
-        ], 200);
+        return $this->success([
+            'tokens' => $tokens,
+        ]);
     }
 
     /**
@@ -198,12 +171,7 @@ class ClinicAppointmentController extends Controller
      */
     public function cancel(Request $request): JsonResponse
     {
-        // AuthenticateToken has already verified this token.
-        $patient = Patients::find(decrypt($request->bearerToken())['id'] ?? null);
-
-        if (! $patient) {
-            return $this->error('Unauthorized request', 401);
-        }
+        $patient = $this->patient($request);
 
         $validator = Validator::make($request->all(), [
             'appointment_id' => 'required|integer',
@@ -235,17 +203,13 @@ class ClinicAppointmentController extends Controller
         $releasedToken = $appointment->token_no !== null ? (int) $appointment->token_no : null;
         $reason = trim((string) $request->input('reason', ''));
 
-        $changes = [
-            'chrIsCanceled' => 'Y',
-            'token_no' => null,
-        ];
-
+        // The row keeps its token number as history; a cancelled booking no longer holds it.
+        $appointment->chrIsCanceled = 'Y';
         // Without a reason the column is left as it is rather than set to NULL.
         if ($reason !== '') {
-            $changes['varCancelReason'] = $reason;
+            $appointment->varCancelReason = $reason;
         }
-
-        $appointment->update($changes);
+        $appointment->save();
 
         $doctor = $appointment->doctor;
 
@@ -263,35 +227,30 @@ class ClinicAppointmentController extends Controller
             );
         }
 
-        return response()->json([
-            'message' => 'Appointment cancelled successfully!',
-            'data' => [
-                'appointment_id' => $appointment->id,
-                'clinic_id' => $appointment->clinic_id,
-                'token_no' => $releasedToken,
-                // Same patient block as /patient/cancel-appointment returns.
-                'user' => [
-                    'id' => $patient->id,
-                    'name' => $patient->name,
-                    'lastname' => $patient->lastname,
-                    'country' => $patient->country,
-                    'state' => $patient->state,
-                    'email' => $patient->email,
-                    'varProfile' => $patient->varProfile
-                        ? config('app.url') . 'api/patientprofile/' . $patient->varProfile
-                        : 'null',
-                ],
+        return $this->success([
+            'appointment_id' => $appointment->id,
+            'clinic_id' => $appointment->clinic_id,
+            'session_id' => $appointment->session_id,
+            'token_no' => $releasedToken,
+            // Same patient block as /patient/cancel-appointment returns.
+            'user' => [
+                'id' => $patient->id,
+                'name' => $patient->name,
+                'lastname' => $patient->lastname,
+                'country' => $patient->country,
+                'state' => $patient->state,
+                'email' => $patient->email,
+                'varProfile' => $patient->varProfile
+                    ? config('app.url') . 'api/patientprofile/' . $patient->varProfile
+                    : 'null',
             ],
-        ], 200);
+        ], 'Appointment cancelled successfully!');
     }
 
-    private function error(string $message, int $status = 400): JsonResponse
+    /** The logged-in patient; the AuthenticateToken middleware has already verified the token. */
+    private function patient(Request $request): Patients
     {
-        return response()->json([
-            'message' => $message,
-            'data' => [
-                'error' => $message,
-            ],
-        ], $status);
+        return Patients::find(decrypt($request->bearerToken())['id'] ?? null)
+            ?? throw new ClinicApiException('UNAUTHENTICATED', 'Unauthorized request', 401);
     }
 }

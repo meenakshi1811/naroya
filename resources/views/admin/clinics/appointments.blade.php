@@ -4,12 +4,13 @@
 
 @php
     $dateString = $date->toDateString();
-    $routeFor = fn ($day, $doctorId = null) => route('admin.clinic.appointments', array_filter([
-        'clinic' => $clinic->id, 'date' => $day, 'doctor' => $doctorId ?? $doctor?->id,
-    ]));
+    $routeFor = fn ($day, $doctorId = null, $sessionId = null) => route('admin.clinic.appointments', array_filter([
+        'clinic' => $clinic->id, 'date' => $day, 'doctor' => $doctorId ?? $doctor?->id, 'session' => $sessionId,
+    ], fn ($value) => $value !== null));
     $formatTime = fn ($time) => $time ? date('g:i A', strtotime($time)) : null;
     $personName = fn ($person, string $lastNameField) => $person ? trim($person->name . ' ' . ($person->{$lastNameField} ?? '')) : null;
     $doctorLabel = $doctor ? 'Dr. ' . $personName($doctor, 'surname') : null;
+    $sessionLabel = $session['label'] ?? null;
 @endphp
 
 <div class="container-fluid cm">
@@ -23,7 +24,7 @@
                 <span>Appointments &amp; tokens</span>
             </nav>
             <h1 class="cm-title">Appointments &amp; tokens</h1>
-            <p class="cm-subtitle">{{ $clinic->name }}{{ $doctorLabel ? ' · ' . $doctorLabel : '' }} · {{ $date->format('l, d F Y') }}</p>
+            <p class="cm-subtitle">{{ $clinic->name }}{{ $doctorLabel ? ' · ' . $doctorLabel : '' }} · {{ $date->format('l, d F Y') }}{{ $sessionLabel ? ' · ' . $sessionLabel : '' }}</p>
         </div>
         <form method="GET" action="{{ route('admin.clinic.appointments', $clinic) }}" class="cm-date-nav">
             @if($doctor)
@@ -42,7 +43,7 @@
         </form>
     </div>
 
-    {{-- Each doctor has their own token numbers and running token. --}}
+    {{-- Each doctor has their own token numbers and running token, and so does each session of the day. --}}
     @if($doctors->count() > 1)
         <div class="mb-4">
             <div class="cm-tabs cm-tabs-wrap" aria-label="Choose doctor">
@@ -58,13 +59,28 @@
         </div>
     @endif
 
+    @if($sessions->isNotEmpty())
+        <div class="mb-4">
+            <div class="cm-tabs cm-tabs-wrap" aria-label="Choose session">
+                @foreach($sessions as $tab)
+                    <a href="{{ $routeFor($dateString, null, $tab['session_id']) }}"
+                       class="cm-tab {{ $tab['session_id'] === $session['session_id'] ? 'is-active' : '' }}"
+                       @if($tab['session_id'] === $session['session_id']) aria-current="page" @endif>
+                        {{ $tab['label'] }}
+                        <span class="cm-tab-count">{{ $tab['count'] }}</span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <div class="cm-stats">
         <div class="cm-stat">
             <span class="cm-stat-icon cm-tone-green"><i class="bi bi-ticket-perforated"></i></span>
             <div>
                 <div class="cm-stat-label">Tokens booked</div>
                 <div class="cm-stat-value">
-                    {{ $stats['occupied'] }}@if($clinic->max_tokens)<span class="cm-stat-suffix"> / {{ $clinic->max_tokens }}</span>@endif
+                    {{ $stats['occupied'] }}@if($clinic->max_tokens && $session)<span class="cm-stat-suffix"> / {{ $clinic->max_tokens }}</span>@endif
                 </div>
             </div>
         </div>
@@ -72,7 +88,7 @@
             <span class="cm-stat-icon cm-tone-teal"><i class="bi bi-grid-3x3-gap"></i></span>
             <div>
                 <div class="cm-stat-label">Tokens available</div>
-                <div class="cm-stat-value">{{ $clinic->max_tokens ? $stats['available'] : '∞' }}</div>
+                <div class="cm-stat-value">{{ $clinic->max_tokens || ! $session ? $stats['available'] : '∞' }}</div>
             </div>
         </div>
         <div class="cm-stat">
@@ -90,7 +106,7 @@
                     @if($runningToken > 0)
                         {{ str_pad($runningToken, 2, '0', STR_PAD_LEFT) }}
                     @else
-                        <span class="cm-stat-muted">Not started</span>
+                        <span class="cm-stat-muted">{{ $session ? 'Not started' : '—' }}</span>
                     @endif
                 </div>
             </div>
@@ -105,38 +121,46 @@
                 <p class="cm-card-subtitle">
                     @if(! $doctor)
                         No doctors are linked to this clinic yet.
+                    @elseif(! $session && $dateString < $clinic->today())
+                        No tokens were booked with {{ $doctorLabel }} for {{ $date->format('d M Y') }}.
+                    @elseif(! $session)
+                        {{ $clinic->sessions->isEmpty() ? 'No hours are set for this clinic, so tokens can\'t be booked.' : 'The clinic is closed on ' . $date->format('l') . '.' }}
                     @elseif($clinic->max_tokens)
-                        {{ $stats['occupied'] }} of {{ $clinic->max_tokens }} tokens booked with {{ $doctorLabel }} for {{ $date->format('d M Y') }}.
+                        {{ $stats['occupied'] }} of {{ $clinic->max_tokens }} tokens booked with {{ $doctorLabel }} for {{ $date->format('d M Y') }}, {{ $sessionLabel }}.
                     @else
-                        No daily limit set for this clinic. Showing {{ $doctorLabel }}'s booked tokens plus the next free one.
+                        No token limit set for this clinic. Showing {{ $doctorLabel }}'s booked tokens for {{ $sessionLabel }} plus the next free one.
                     @endif
                 </p>
             </div>
-            <div class="cm-legend" aria-hidden="true">
-                <span><i class="cm-token-swatch"></i> Available</span>
-                <span><i class="cm-token-swatch is-booked"></i> Booked</span>
-                <span><i class="cm-token-swatch is-booked is-present"></i> Present</span>
-                <span><i class="cm-token-swatch is-running"></i> Now serving</span>
-            </div>
+            @if($totalTokens > 0)
+                <div class="cm-legend" aria-hidden="true">
+                    <span><i class="cm-token-swatch"></i> Available</span>
+                    <span><i class="cm-token-swatch is-booked"></i> Booked</span>
+                    <span><i class="cm-token-swatch is-booked is-present"></i> Present</span>
+                    <span><i class="cm-token-swatch is-running"></i> Now serving</span>
+                </div>
+            @endif
         </div>
-        <div class="cm-card-body">
-            <div class="cm-token-grid">
-                @for($number = 1; $number <= $totalTokens; $number++)
-                    @php
-                        $booking = $occupied->get($number);
-                        $isPresent = $booking && (int) $booking->is_present === 1;
-                        $label = 'Token ' . $number . ': ';
-                        $label .= $booking
-                            ? ($booking->patientDisplayName() ?: 'Patient') . ($isPresent ? ' (present)' : '')
-                            : 'available';
-                    @endphp
-                    <div class="cm-token {{ $booking ? 'is-booked' : '' }} {{ $isPresent ? 'is-present' : '' }} {{ $runningToken === $number ? 'is-running' : '' }}"
-                         title="{{ $label }}" aria-label="{{ $label }}">
-                        {{ str_pad($number, 2, '0', STR_PAD_LEFT) }}
-                    </div>
-                @endfor
+        @if($totalTokens > 0)
+            <div class="cm-card-body">
+                <div class="cm-token-grid">
+                    @for($number = 1; $number <= $totalTokens; $number++)
+                        @php
+                            $booking = $occupied->get($number);
+                            $isPresent = $booking && (int) $booking->is_present === 1;
+                            $label = 'Token ' . $number . ': ';
+                            $label .= $booking
+                                ? ($booking->patientDisplayName() ?: 'Patient') . ($isPresent ? ' (present)' : '')
+                                : 'available';
+                        @endphp
+                        <div class="cm-token {{ $booking ? 'is-booked' : '' }} {{ $isPresent ? 'is-present' : '' }} {{ $runningToken === $number ? 'is-running' : '' }}"
+                             title="{{ $label }}" aria-label="{{ $label }}">
+                            {{ str_pad($number, 2, '0', STR_PAD_LEFT) }}
+                        </div>
+                    @endfor
+                </div>
             </div>
-        </div>
+        @endif
     </div>
 
     {{-- Appointments --}}
@@ -145,7 +169,7 @@
             <div>
                 <h2 class="cm-card-title">Appointments</h2>
                 <p class="cm-card-subtitle">
-                    {{ $appointments->count() }} {{ $appointments->count() === 1 ? 'appointment' : 'appointments' }}{{ $doctorLabel ? ' with ' . $doctorLabel : '' }} at {{ $clinic->name }} on {{ $date->format('d M Y') }}{{ $stats['cancelled'] ? ', including ' . $stats['cancelled'] . ' cancelled or rejected' : '' }}.
+                    {{ $appointments->count() }} {{ $appointments->count() === 1 ? 'appointment' : 'appointments' }}{{ $doctorLabel ? ' with ' . $doctorLabel : '' }} at {{ $clinic->name }} on {{ $date->format('d M Y') }}{{ $sessionLabel ? ', ' . $sessionLabel : '' }}{{ $stats['cancelled'] ? ', including ' . $stats['cancelled'] . ' cancelled or rejected' : '' }}.
                 </p>
             </div>
         </div>
@@ -153,8 +177,8 @@
         @if($appointments->isEmpty())
             <div class="cm-empty">
                 <span class="cm-empty-icon"><i class="bi bi-calendar-x"></i></span>
-                <h3>No appointments on this date</h3>
-                <p>Patients haven't booked {{ $doctorLabel ?? 'any doctor' }} at {{ $clinic->name }} for {{ $date->format('d M Y') }} yet.</p>
+                <h3>No appointments {{ $sessionLabel ? 'in this session' : 'on this date' }}</h3>
+                <p>Nobody has booked {{ $doctorLabel ?? 'any doctor' }} at {{ $clinic->name }} for {{ $date->format('d M Y') }}{{ $sessionLabel ? ', ' . $sessionLabel : '' }}.</p>
             </div>
         @else
             <div class="table-responsive">
@@ -164,7 +188,7 @@
                             <th>Token</th>
                             <th>Patient</th>
                             <th>Doctor</th>
-                            <th>Time</th>
+                            <th>Session</th>
                             <th>Status</th>
                             <th>Payment</th>
                             <th>Present</th>
@@ -195,6 +219,8 @@
                                 </td>
                                 <td class="cm-nowrap">{{ $doctorName ? 'Dr. ' . $doctorName : '—' }}</td>
                                 <td class="cm-nowrap">
+                                    {{-- As booked: a later change of the clinic's hours doesn't alter it. --}}
+                                    @if($appointment->session_number)<div class="cm-small cm-muted">Session {{ $appointment->session_number }}</div>@endif
                                     {{ $formatTime($appointment->startTime) }}@if($appointment->endTime) – {{ $formatTime($appointment->endTime) }}@endif
                                 </td>
                                 <td>
@@ -202,10 +228,8 @@
                                         <span class="cm-badge cm-badge-gray cm-badge-dot">Cancelled</span>
                                     @elseif($rejected)
                                         <span class="cm-badge cm-badge-red cm-badge-dot">Rejected</span>
-                                    @elseif($appointment->chrIsAccepted === 'Y')
-                                        <span class="cm-badge cm-badge-green cm-badge-dot">Accepted</span>
                                     @else
-                                        <span class="cm-badge cm-badge-amber cm-badge-dot">Pending</span>
+                                        <span class="cm-badge cm-badge-green cm-badge-dot">Booked</span>
                                     @endif
                                 </td>
                                 <td>

@@ -2,6 +2,7 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Throwable;
 use Sentry\Laravel\Integration;
@@ -41,5 +42,20 @@ class Handler extends ExceptionHandler
                 app('sentry')->captureException($e);
             }
         });
+    }
+
+    /** The 401 of the doctor-app APIs, in the same format as the patient-app one (AuthenticateToken). */
+    protected function unauthenticated($request, AuthenticationException $exception)
+    {
+        if (! $request->expectsJson()) {
+            return parent::unauthenticated($request, $exception);
+        }
+
+        return response()->json([
+            'success' => false,
+            'code' => 'UNAUTHENTICATED',
+            'message' => $exception->getMessage(),
+            'data' => ['error' => $exception->getMessage()],
+        ], 401);
     }
 }

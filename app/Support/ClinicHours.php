@@ -2,77 +2,72 @@
 
 namespace App\Support;
 
+use App\Exceptions\ClinicApiException;
 use Carbon\Carbon;
-use Illuminate\Validation\ValidationException;
 
 /**
- * A clinic's weekly hours: for each day, a list of sessions like
- * [{"start":"09:00","end":"18:00"}]. A day with no sessions is a holiday.
+ * Reads and words a clinic's weekly hours: for each day up to two sessions, e.g. 09:00 to 14:00
+ * and 16:00 to 21:00. A day with no sessions is a holiday.
  */
 final class ClinicHours
 {
     public const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
-    public const MAX_SESSIONS_PER_DAY = 3;
+    public const SHORT_DAYS = ['mon' => 'monday', 'tue' => 'tuesday', 'wed' => 'wednesday', 'thu' => 'thursday', 'fri' => 'friday', 'sat' => 'saturday', 'sun' => 'sunday'];
 
-    private const SHORT_DAYS = ['mon' => 'monday', 'tue' => 'tuesday', 'wed' => 'wednesday', 'thu' => 'thursday', 'fri' => 'friday', 'sat' => 'saturday', 'sun' => 'sunday'];
+    public const MAX_SESSIONS_PER_DAY = 2;
 
     /**
-     * Reads the posted hours: an object (or its JSON) keyed by day name ("monday" or "mon"),
-     * each day either {"start","end"}, a list of those, or empty for a holiday. Days left out
-     * are holidays. Times may be "09:00", "18:30" or "9 AM", "6:30 PM".
+     * Reads posted hours: an object (or its JSON) keyed by day name ("monday" or "mon"), each day
+     * either one session {"start","end"}, a list of those, or empty for a holiday. A session that
+     * is already saved carries its session_id. Times may be "09:00", "18:30" or "9 AM", "6:30 PM".
      *
-     * @return array<string, array<int, array{start: string, end: string}>>|null  all seven days, or null when no day has hours
+     * @return array<string, array<int, array{session_id: ?int, start: string, end: string}>>  only the days that were posted
      *
-     * @throws ValidationException
+     * @throws ClinicApiException  INVALID_DAY, INVALID_TIME or INVALID_SESSION
      */
-    public static function normalize(mixed $input, string $field = 'timings'): ?array
+    public static function parse(mixed $input): array
     {
+        if ($input === null || $input === '') {
+            return [];
+        }
+
         if (is_string($input)) {
-            $input = trim($input) === '' ? null : json_decode($input, true);
-            if ($input === null) {
-                throw ValidationException::withMessages([$field => "$field must be an object of days, e.g. {\"monday\":{\"start\":\"09:00\",\"end\":\"18:00\"}}."]);
-            }
+            $input = json_decode($input, true);
         }
 
-        if ($input === null || $input === []) {
-            return null;
+        if (! is_array($input) || ($input !== [] && array_is_list($input))) {
+            throw new ClinicApiException('INVALID_TIME', 'Hours must be an object keyed by day, e.g. {"monday":{"start":"09:00","end":"18:00"}}.');
         }
 
-        if (! is_array($input) || array_is_list($input)) {
-            throw ValidationException::withMessages([$field => "$field must be an object keyed by day, e.g. {\"monday\":{\"start\":\"09:00\",\"end\":\"18:00\"}}."]);
-        }
-
-        $week = array_fill_keys(self::DAYS, []);
+        $days = [];
         $errors = [];
 
         foreach ($input as $key => $value) {
             $day = self::dayName((string) $key);
-            if ($day === null) {
-                $errors["$field.$key"] = "\"$key\" is not a day. Use monday to sunday.";
-                continue;
-            }
 
-            $result = self::daySessions($value, ucfirst($day));
-            if (is_string($result)) {
-                $errors["$field.$day"] = $result;
-                continue;
-            }
+            try {
+                if ($day === null) {
+                    throw new ClinicApiException('INVALID_DAY', "\"$key\" is not a day. Use monday to sunday.");
+                }
 
-            $week[$day] = $result;
+                if (isset($days[$day])) {
+                    throw new ClinicApiException('INVALID_DAY', ucfirst($day) . ' was sent twice.');
+                }
+
+                $days[$day] = self::daySessions($value, ucfirst($day));
+            } catch (ClinicApiException $e) {
+                $errors[$day ?? $key] = $e;
+            }
         }
 
         if ($errors) {
-            throw ValidationException::withMessages($errors);
+            $first = reset($errors);
+
+            throw new ClinicApiException($first->errorCode, $first->getMessage(), dayErrors: array_map(fn ($e) => $e->getMessage(), $errors));
         }
 
-        return collect($week)->flatten(1)->isEmpty() ? null : $week;
-    }
-
-    /** Legacy daily sessions (the same every day) as weekly hours. */
-    public static function fromDaily(?array $sessions): ?array
-    {
-        return $sessions ? array_fill_keys(self::DAYS, array_values($sessions)) : null;
+        return $days;
     }
 
     /** e.g. "monday" for a date. */
@@ -81,10 +76,10 @@ final class ClinicHours
         return strtolower(($date instanceof Carbon ? $date : Carbon::parse($date))->englishDayOfWeek);
     }
 
-    /** "9 AM – 6 PM" for one session. */
-    public static function label(array $session): string
+    /** "9 AM – 6 PM". */
+    public static function label(string $start, string $end): string
     {
-        return self::formatTime($session['start']) . ' – ' . self::formatTime($session['end']);
+        return self::formatTime($start) . ' – ' . self::formatTime($end);
     }
 
     public static function formatTime(string $time): string
@@ -105,65 +100,68 @@ final class ClinicHours
         return self::SHORT_DAYS[substr($key, 0, 3)] ?? null;
     }
 
-    /** The day's sessions sorted by start, or why they're invalid. */
-    private static function daySessions(mixed $value, string $dayLabel): array|string
+    /** The day's posted sessions, earliest first. */
+    private static function daySessions(mixed $value, string $dayLabel): array
     {
         if ($value === null || $value === '' || $value === []
             || (is_string($value) && in_array(strtolower(trim($value)), ['holiday', 'closed', 'off'], true))) {
             return [];
         }
 
-        if (! is_array($value)) {
-            return "$dayLabel must be {\"start\",\"end\"} or empty for a holiday.";
-        }
+        // One session, or several under any keys (form rows aren't always numbered 0, 1, 2).
+        $isOneSession = is_array($value) && array_intersect_key($value, ['start' => 1, 'end' => 1, 'session_id' => 1]);
+        $sessions = [];
 
-        $sessions = array_is_list($value) ? $value : [$value];
-        $clean = [];
-
-        foreach ($sessions as $session) {
+        foreach ($isOneSession ? [$value] : (array) $value as $session) {
             if (! is_array($session)) {
-                return "$dayLabel must be {\"start\",\"end\"} or empty for a holiday.";
+                throw new ClinicApiException('INVALID_TIME', "$dayLabel must be {\"start\",\"end\"} or empty for a holiday.");
             }
 
-            $rawStart = trim((string) ($session['start'] ?? ''));
-            $rawEnd = trim((string) ($session['end'] ?? ''));
+            $id = $session['session_id'] ?? null;
+            $rawStart = self::text($session['start'] ?? null);
+            $rawEnd = self::text($session['end'] ?? null);
 
-            if ($rawStart === '' && $rawEnd === '') {
+            if (blank($id) && $rawStart === '' && $rawEnd === '') {
                 continue; // a blank row
             }
 
             if ($rawStart === '' || $rawEnd === '') {
-                return "Enter both an opening and a closing time for $dayLabel.";
+                throw new ClinicApiException('INVALID_TIME', "Enter both an opening and a closing time for $dayLabel.");
             }
 
             $start = self::parseTime($rawStart);
             $end = self::parseTime($rawEnd);
 
             if ($start === null || $end === null) {
-                return "Enter valid times for $dayLabel, e.g. 09:00 and 18:00.";
+                throw new ClinicApiException('INVALID_TIME', "Enter valid times for $dayLabel, e.g. 09:00 and 18:00.");
             }
 
             // H:i strings compare correctly as text.
             if ($end <= $start) {
-                return "On $dayLabel the closing time must be after the opening time.";
+                throw new ClinicApiException('INVALID_TIME', "On $dayLabel the closing time must be after the opening time.");
             }
 
-            $clean[] = ['start' => $start, 'end' => $end];
+            if (! blank($id) && filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+                throw new ClinicApiException('INVALID_SESSION', "$dayLabel has a session_id that is not a number.");
+            }
+
+            $sessions[] = ['session_id' => blank($id) ? null : (int) $id, 'start' => $start, 'end' => $end];
         }
 
-        if (count($clean) > self::MAX_SESSIONS_PER_DAY) {
-            return "$dayLabel can have at most " . self::MAX_SESSIONS_PER_DAY . ' sessions.';
-        }
+        usort($sessions, fn ($a, $b) => strcmp($a['start'], $b['start']));
 
-        usort($clean, fn ($a, $b) => strcmp($a['start'], $b['start']));
-
-        for ($i = 1; $i < count($clean); $i++) {
-            if ($clean[$i]['start'] < $clean[$i - 1]['end']) {
-                return "$dayLabel's sessions overlap.";
+        for ($i = 1; $i < count($sessions); $i++) {
+            if ($sessions[$i]['start'] < $sessions[$i - 1]['end']) {
+                throw new ClinicApiException('INVALID_TIME', "$dayLabel's sessions overlap.");
             }
         }
 
-        return $clean;
+        return $sessions;
+    }
+
+    private static function text(mixed $value): string
+    {
+        return is_scalar($value) ? trim((string) $value) : '';
     }
 
     /** "09:00", "9:00:00", "9 AM" or "6:30 pm" as "H:i"; null if not a time. */

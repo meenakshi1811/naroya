@@ -2,24 +2,32 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\ClinicApiException;
 use App\Http\Controllers\Admin\Concerns\ProvidesLocationOptions;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\Clinic;
-use App\Models\ClinicTokenQueue;
 use App\Models\Language;
 use App\Models\User;
+use App\Services\ClinicSchedule;
 use App\Support\ClinicHours;
+use App\Support\ClinicQueue;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ClinicController extends Controller
 {
     use ProvidesLocationOptions;
+
+    public function __construct(private readonly ClinicSchedule $schedule)
+    {
+    }
 
     public function index(Request $request)
     {
@@ -31,7 +39,7 @@ class ClinicController extends Controller
         }
 
         $clinics = Clinic::query()
-            ->with(['cityRel:id,name', 'stateRel:id,name'])
+            ->with(['cityRel:id,name', 'stateRel:id,name', 'sessions'])
             ->withCount(['doctors', 'employees'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
@@ -68,16 +76,8 @@ class ClinicController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $this->validateClinic($request);
-
-        $clinic = new Clinic(Arr::except($validated, ['logo']));
-        $clinic->is_active = $request->boolean('is_active');
-
-        if ($request->hasFile('logo')) {
-            $clinic->logo = $this->storeLogo($request->file('logo'));
-        }
-
-        $clinic->save();
+        $clinic = new Clinic();
+        $this->saveClinic($clinic, $request);
 
         return redirect()
             ->route('admin.clinic.show', $clinic)
@@ -109,9 +109,9 @@ class ClinicController extends Controller
     }
 
     /**
-     * Date-wise appointments booked at the clinic and how a doctor's daily tokens are
-     * occupied. Tokens and the running token are per doctor, so the page shows one
-     * doctor at a time (?doctor=id), defaulting to the first doctor with bookings.
+     * Date-wise appointments booked at the clinic and how the tokens are occupied. Every doctor and
+     * session has its own tokens and running token, so the page shows one doctor (?doctor=id,
+     * default the first with bookings) and one session (?session=id, default the open one) at a time.
      */
     public function appointments(Request $request, Clinic $clinic)
     {
@@ -138,7 +138,15 @@ class ClinicController extends Controller
             ?? $doctors->first(fn (User $doctor) => $bookingCounts->has($doctor->id))
             ?? $doctors->first();
 
-        $appointments = $doctor ? $dayAppointments->where('dr_id', $doctor->id)->values() : collect();
+        $doctorAppointments = $doctor ? $dayAppointments->where('dr_id', $doctor->id) : collect();
+        $sessions = $this->sessionTabs($clinic, $dateString, $doctorAppointments);
+        $openId = $dateString === $clinic->today() ? $clinic->openSession()?->id : null;
+        $session = $sessions->first(fn (array $tab) => (string) $tab['session_id'] === $request->input('session'))
+            ?? $sessions->first(fn (array $tab) => $tab['session_id'] === $openId)
+            ?? $sessions->firstWhere('count', '>', 0)
+            ?? $sessions->first();
+
+        $appointments = $session ? $doctorAppointments->where('session_id', $session['session_id'] ?: null)->values() : collect();
 
         $isActive = fn (Appointment $appointment) => $appointment->chrIsCanceled !== 'Y' && $appointment->chrIsRejected !== 'Y';
 
@@ -148,13 +156,10 @@ class ClinicController extends Controller
             ->keyBy(fn (Appointment $appointment) => (int) $appointment->token_no);
 
         $highestBooked = $occupied->keys()->max() ?? 0;
-        $totalTokens = max($clinic->max_tokens ?: $highestBooked + 1, $highestBooked);
+        $totalTokens = $session ? max($clinic->max_tokens ?: $highestBooked + 1, $highestBooked) : 0;
 
-        $runningToken = $doctor
-            ? (int) ClinicTokenQueue::where('clinic_id', $clinic->id)
-                ->where('doctor_id', $doctor->id)
-                ->where('queue_date', $dateString)
-                ->value('current_token')
+        $runningToken = $doctor && $session
+            ? (new ClinicQueue($clinic, $doctor->id, $dateString, $session['session_id'] ?: null))->runningToken()
             : 0;
 
         $stats = [
@@ -165,8 +170,28 @@ class ClinicController extends Controller
         ];
 
         return view('admin.clinics.appointments', compact(
-            'clinic', 'date', 'doctors', 'doctor', 'bookingCounts', 'appointments', 'occupied', 'totalTokens', 'runningToken', 'stats'
+            'clinic', 'date', 'doctors', 'doctor', 'bookingCounts', 'sessions', 'session', 'appointments', 'occupied', 'totalTokens', 'runningToken', 'stats'
         ));
+    }
+
+    /**
+     * The date's sessions with their number of bookings, plus a "No session" tab (id 0) for
+     * bookings made before clinics had sessions.
+     */
+    private function sessionTabs(Clinic $clinic, string $date, Collection $appointments): Collection
+    {
+        $tabs = $clinic->sessionsHeldOn($date, $appointments)->map(fn (array $session) => $session + [
+            'label' => 'Session ' . $session['session_number'] . ' · ' . ClinicHours::label($session['start'], $session['end']),
+            'count' => $appointments->where('session_id', $session['session_id'])->count(),
+        ]);
+
+        $withoutSession = $appointments->whereNull('session_id')->count();
+
+        return $withoutSession === 0 ? $tabs : $tabs->push([
+            'session_id' => 0,
+            'label' => 'No session',
+            'count' => $withoutSession,
+        ]);
     }
 
     public function edit(Clinic $clinic)
@@ -179,20 +204,7 @@ class ClinicController extends Controller
 
     public function update(Request $request, Clinic $clinic)
     {
-        $validated = $this->validateClinic($request);
-
-        $clinic->fill(Arr::except($validated, ['logo']));
-        $clinic->is_active = $request->boolean('is_active');
-
-        if ($request->hasFile('logo')) {
-            $this->deleteLogo($clinic->logo);
-            $clinic->logo = $this->storeLogo($request->file('logo'));
-        } elseif ($request->boolean('remove_logo')) {
-            $this->deleteLogo($clinic->logo);
-            $clinic->logo = null;
-        }
-
-        $clinic->save();
+        $this->saveClinic($clinic, $request);
 
         return redirect()
             ->route('admin.clinic.show', $clinic)
@@ -208,11 +220,50 @@ class ClinicController extends Controller
         }
 
         $this->deleteLogo($clinic->logo);
+        $clinic->sessions()->delete();
         $clinic->delete();
 
         return redirect()
             ->route('admin.clinic')
             ->with('success', $clinic->name . ' was deleted.');
+    }
+
+    /** Saves the form: the clinic's details, logo and weekly sessions, all of it or nothing. */
+    private function saveClinic(Clinic $clinic, Request $request): void
+    {
+        $clinic->fill($this->validateClinic($request));
+        $clinic->is_active = $request->boolean('is_active');
+
+        $oldLogo = $clinic->logo;
+        $newLogo = $request->hasFile('logo') ? $this->storeLogo($request->file('logo')) : null;
+
+        if ($newLogo || $request->boolean('remove_logo')) {
+            $clinic->logo = $newLogo;
+        }
+
+        try {
+            // A day switched off in the form isn't posted: it is a holiday.
+            $days = ClinicHours::parse($request->input('weekly_timings')) + array_fill_keys(ClinicHours::DAYS, []);
+            $this->schedule->save($clinic, $days);
+        } catch (ClinicApiException $e) {
+            $this->deleteLogo($newLogo);
+
+            throw ValidationException::withMessages($this->formErrors($e));
+        }
+
+        if ($clinic->logo !== $oldLogo) {
+            $this->deleteLogo($oldLogo);
+        }
+    }
+
+    /** Puts a refused change of hours next to its day in the form, and a refused token limit next to that field. */
+    private function formErrors(ClinicApiException $e): array
+    {
+        if ($e->dayErrors) {
+            return Arr::prependKeysWith($e->dayErrors, 'weekly_timings.');
+        }
+
+        return [$e->errorCode === 'SESSION_HAS_BOOKINGS' ? 'max_tokens' : 'weekly_timings' => $e->getMessage()];
     }
 
     private function validateClinic(Request $request): array
@@ -247,11 +298,7 @@ class ClinicController extends Controller
             'max_tokens' => 'max tokens',
         ]);
 
-        // Per day; a day with no session is a holiday. Throws with weekly_timings.<day> errors.
-        $validated['weekly_timings'] = ClinicHours::normalize($request->input('weekly_timings'), 'weekly_timings');
-        $validated['timings'] = null; // the old daily sessions; weekly hours replace them
-
-        return $validated;
+        return Arr::except($validated, ['logo', 'weekly_timings']);
     }
 
     private function selectedDate(?string $input): Carbon

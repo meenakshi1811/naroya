@@ -31,7 +31,8 @@ Route::get('/city-list',[App\Http\Controllers\AuthController::class, 'cityList']
 
 Route::get('/speciality', [App\Http\Controllers\AuthController::class, 'speciality']);
 Route::get('/public/doctor/{doctorId}', [App\Http\Controllers\PatientController::class, 'getPublicDoctorDetail']);
-// Accepts a patient or a doctor login token; the controller checks which one.
+// These accept a patient or a doctor login token; the controller checks which one.
+Route::get('/clinic-sessions', [App\Http\Controllers\ClinicTokenController::class, 'sessions']); // a weekday's session tabs
 Route::match(['get', 'post'], '/clinic-running-token', [App\Http\Controllers\ClinicTokenController::class, 'running']);
 Route::match(['get', 'post'], '/clinic-tokens', [App\Http\Controllers\ClinicTokenController::class, 'tokens']);
 Route::match(['get', 'post'], '/clinic-available-tokens', [App\Http\Controllers\ClinicTokenController::class, 'available']);

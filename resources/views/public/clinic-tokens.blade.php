@@ -300,6 +300,7 @@
                 <p class="title">{{ $clinic->name }}</p>
                 @if($doctorName)
                     <p class="sub">{{ $doctorName }}{{ $doctor->categoryRel?->title ? ' · ' . $doctor->categoryRel->title : '' }}</p>
+                    <p class="sub">{{ $session ? 'Session: ' . $session->label() : 'Closed today' }}</p>
                 @endif
             </div>
         </div>
@@ -390,6 +391,7 @@
     (function () {
         var url = @json($boardUrl);
         var today = @json($status['date']);
+        var session = @json($status['session_id']);
         var serving = document.getElementById('servingNumber');
         var ticket = document.getElementById('ticket');
         var foot = document.getElementById('foot');
@@ -410,8 +412,8 @@
         }
 
         function render(status) {
-            // A new day: reload so the date is right too.
-            if (status.date !== today) {
+            // A new day or session: reload so the date and hours are right too.
+            if (status.date !== today || status.session_id !== session) {
                 window.location.reload();
                 return;
             }

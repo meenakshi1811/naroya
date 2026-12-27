@@ -1,0 +1,1194 @@
+{
+  "info": {
+    "name": "Noraya – Clinic sessions & tokens",
+    "description": "Weekly clinic sessions and their token queues, for the patient app and the doctor app.\n\nA clinic has up to 2 sessions a weekday, e.g. Wednesday 09:00-14:00 and 16:00-21:00. A session's session_id is the same every week. One queue = clinic + doctor + date + session, so token 5 of the morning is a different token from token 5 of the evening, of another doctor or of next Wednesday.\n\nSet the collection variables base_url, patient_token and doctor_token (the login tokens), clinic_id and doctor_id. \"Session tabs of a weekday\" saves the open session as session_id, booking saves appointment_id, and today is filled in for you.\n\nDates are YYYY-MM-DD and times HH:mm (24-hour) in the clinic's timezone. The server decides what today is and which session is open; only today's open session can be booked.\n\nErrors: {\"success\": false, \"code\": \"…\", \"message\": \"…\", \"data\": {\"error\": \"…\"}}\n400 INVALID_REQUEST: a field is missing or malformed\n401 UNAUTHENTICATED: log in again\n403 FORBIDDEN: not this user's clinic or doctor, or the account isn't approved\n403 subscription_inactive: the clinic has no active subscription (doctor app)\n409 SESSION_CLOSED: the session isn't open; reload the tabs\n409 STALE_DATE: the date sent is no longer today\n409 TOKEN_ALREADY_BOOKED: reload the free tokens\n409 ALREADY_BOOKED: the patient already has a token with this doctor today\n409 STALE_COUNTER: someone else moved the running token\n422 INVALID_DAY, INVALID_SESSION, INVALID_TOKEN, INVALID_VALUE: wrong day, session, token number or counter value\n\nSetting the hours: see \"Update clinic\" in the \"Clinic sign-up & subscription\" collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Today's date at the clinic, for requests that send it.",
+          "pm.collectionVariables.set('today', new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://app.noraya.in/api",
+      "type": "string"
+    },
+    {
+      "key": "patient_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "doctor_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clinic_id",
+      "value": "12",
+      "type": "string"
+    },
+    {
+      "key": "doctor_id",
+      "value": "45",
+      "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "801",
+      "type": "string"
+    },
+    {
+      "key": "appointment_id",
+      "value": "9501",
+      "type": "string"
+    },
+    {
+      "key": "today",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Shared: sessions and live queue",
+      "description": "The same for both apps: use a patient or a doctor/employee login token.",
+      "item": [
+        {
+          "name": "1. Session tabs of a weekday",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const open = (pm.response.json().data.sessions || []).find((session) => session.status === 'open');",
+                  "if (open) { pm.collectionVariables.set('session_id', open.session_id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clinic-sessions?clinic_id={{clinic_id}}&doctor_id={{doctor_id}}&day=wed",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-sessions"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}",
+                  "description": "from patient/clinics or my-clinic"
+                },
+                {
+                  "key": "doctor_id",
+                  "value": "{{doctor_id}}",
+                  "description": "the doctor whose queue it is"
+                },
+                {
+                  "key": "day",
+                  "value": "wed",
+                  "description": "mon, tue, wed, thu, fri, sat or sun"
+                }
+              ]
+            },
+            "description": "The time tabs of the token screen. day is mon, tue, wed, thu, fri, sat or sun; no date is needed, the hours repeat every week. A day off gives sessions: [].\n\nstatus is about right now: upcoming, open (from start_time until just before end_time) or closed; inactive when the day is not today. can_book is true only while the session is open and has free tokens; a full session stays open, so its running token still moves.\n\nShow the tabs in the order given. session_id is the session's fixed id; session_number is for display. Reload when the screen opens or resumes, at the next start_time/end_time (compare with server_time, not the phone's clock) and when the day changes. The Tests script saves the open session as session_id."
+          },
+          "response": [
+            {
+              "name": "Today, first session open",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"day\": \"wed\",\n    \"timezone\": \"Asia/Kolkata\",\n    \"server_time\": \"2026-12-23T10:30:00+05:30\",\n    \"sessions\": [\n      {\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"start_time\": \"09:00\",\n        \"end_time\": \"14:00\",\n        \"status\": \"open\",\n        \"can_book\": true\n      },\n      {\n        \"session_id\": 802,\n        \"session_number\": 2,\n        \"start_time\": \"16:00\",\n        \"end_time\": \"21:00\",\n        \"status\": \"upcoming\",\n        \"can_book\": false\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "Between the sessions",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"day\": \"wed\",\n    \"timezone\": \"Asia/Kolkata\",\n    \"server_time\": \"2026-12-23T15:00:00+05:30\",\n    \"sessions\": [\n      {\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"start_time\": \"09:00\",\n        \"end_time\": \"14:00\",\n        \"status\": \"closed\",\n        \"can_book\": false\n      },\n      {\n        \"session_id\": 802,\n        \"session_number\": 2,\n        \"start_time\": \"16:00\",\n        \"end_time\": \"21:00\",\n        \"status\": \"upcoming\",\n        \"can_book\": false\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "Another weekday",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"day\": \"mon\",\n    \"timezone\": \"Asia/Kolkata\",\n    \"server_time\": \"2026-12-23T10:30:00+05:30\",\n    \"sessions\": [\n      {\n        \"session_id\": 701,\n        \"session_number\": 1,\n        \"start_time\": \"08:00\",\n        \"end_time\": \"11:00\",\n        \"status\": \"inactive\",\n        \"can_book\": false\n      }\n    ]\n  }\n}"
+            },
+            {
+              "name": "Day off",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"day\": \"sun\",\n    \"timezone\": \"Asia/Kolkata\",\n    \"server_time\": \"2026-12-23T10:30:00+05:30\",\n    \"sessions\": []\n  }\n}"
+            },
+            {
+              "name": "Invalid day",
+              "status": "Unprocessable Content",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_DAY\",\n  \"message\": \"day must be one of mon, tue, wed, thu, fri, sat, sun.\",\n  \"data\": {\n    \"error\": \"day must be one of mon, tue, wed, thu, fri, sat, sun.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "2. Free tokens of a session",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clinic-available-tokens?clinic_id={{clinic_id}}&doctor_id={{doctor_id}}&session_id={{session_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-available-tokens"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}",
+                  "description": "from patient/clinics or my-clinic"
+                },
+                {
+                  "key": "doctor_id",
+                  "value": "{{doctor_id}}",
+                  "description": "the doctor whose queue it is"
+                },
+                {
+                  "key": "session_id",
+                  "value": "{{session_id}}",
+                  "description": "from clinic-sessions"
+                }
+              ]
+            },
+            "description": "The token grid: numbers 1 to total_tokens, of which only available_tokens can be chosen. Empty when the session is full or not open. The session must be one of today's weekday (else 422 INVALID_SESSION)."
+          },
+          "response": [
+            {
+              "name": "Session open",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": 801,\n    \"is_holiday\": false,\n    \"max_tokens\": 10,\n    \"total_tokens\": 10,\n    \"booked_count\": 5,\n    \"available_count\": 5,\n    \"available_tokens\": [\n      5,\n      6,\n      8,\n      9,\n      10\n    ]\n  }\n}"
+            },
+            {
+              "name": "Session over",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": 801,\n    \"is_holiday\": false,\n    \"max_tokens\": 10,\n    \"total_tokens\": 10,\n    \"booked_count\": 5,\n    \"available_count\": 0,\n    \"available_tokens\": []\n  }\n}"
+            },
+            {
+              "name": "Not one of today's sessions",
+              "status": "Unprocessable Content",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_SESSION\",\n  \"message\": \"This session is not on the clinic's schedule for Wednesday. Please refresh and try again.\",\n  \"data\": {\n    \"error\": \"This session is not on the clinic's schedule for Wednesday. Please refresh and try again.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "3. Running token of a session",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clinic-running-token?clinic_id={{clinic_id}}&doctor_id={{doctor_id}}&session_id={{session_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-running-token"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}",
+                  "description": "from patient/clinics or my-clinic"
+                },
+                {
+                  "key": "doctor_id",
+                  "value": "{{doctor_id}}",
+                  "description": "the doctor whose queue it is"
+                },
+                {
+                  "key": "session_id",
+                  "value": "{{session_id}}",
+                  "description": "from clinic-sessions"
+                }
+              ]
+            },
+            "description": "The token being served in this session today; 0 until the first one is called. Every session starts at 0."
+          },
+          "response": [
+            {
+              "name": "Serving",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": 801,\n    \"running_token\": 3,\n    \"max_tokens\": 10\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Patient app",
+      "description": "With the patient login token.",
+      "item": [
+        {
+          "name": "Clinics",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/patient/clinics",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"state_id\": 3,\n  \"city_id\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Every open clinic with its doctors; state_id and city_id are optional filters. clinic_time and doctors[].sessions are today's hours, for display only: use clinic-sessions to book."
+          },
+          "response": [
+            {
+              "name": "Clinics",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinics\": [\n      {\n        \"id\": 12,\n        \"name\": \"City Clinic\",\n        \"image\": null,\n        \"address\": \"Ring Road, Ahmedabad, Gujarat\",\n        \"timezone\": \"Asia/Kolkata\",\n        \"clinic_time\": [\n          \"9 AM – 2 PM\",\n          \"4 PM – 9 PM\"\n        ],\n        \"doctors\": [\n          {\n            \"doctor_id\": 45,\n            \"full_name\": \"Amit Shah\",\n            \"sessions\": [\n              \"09:00 - 14:00\",\n              \"16:00 - 21:00\"\n            ]\n          }\n        ]\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Clinic and its doctors",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/patient/clinic-info?clinic_id={{clinic_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "patient",
+                "clinic-info"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}"
+                }
+              ]
+            },
+            "description": "One clinic with its approved doctors. clinic.timezone is the timezone to take the weekday in."
+          },
+          "response": [
+            {
+              "name": "Clinic",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic\": {\n      \"id\": 12,\n      \"name\": \"City Clinic\",\n      \"image\": null,\n      \"address\": \"Ring Road, Ahmedabad, Gujarat\",\n      \"city_name\": \"Ahmedabad\",\n      \"state_name\": \"Gujarat\",\n      \"phone\": \"+919000000012\",\n      \"timezone\": \"Asia/Kolkata\",\n      \"clinic_time\": [\n        \"9 AM – 2 PM\",\n        \"4 PM – 9 PM\"\n      ],\n      \"timings\": [\n        {\n          \"session_id\": 801,\n          \"session_number\": 1,\n          \"start\": \"09:00\",\n          \"end\": \"14:00\"\n        },\n        {\n          \"session_id\": 802,\n          \"session_number\": 2,\n          \"start\": \"16:00\",\n          \"end\": \"21:00\"\n        }\n      ],\n      \"is_open_today\": true,\n      \"weekly_timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 701,\n              \"session_number\": 1,\n              \"start\": \"08:00\",\n              \"end\": \"11:00\"\n            }\n          ],\n          \"label\": \"8 AM – 11 AM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 801,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"14:00\"\n            },\n            {\n              \"session_id\": 802,\n              \"session_number\": 2,\n              \"start\": \"16:00\",\n              \"end\": \"21:00\"\n            }\n          ],\n          \"label\": \"9 AM – 2 PM, 4 PM – 9 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 901,\n              \"session_number\": 1,\n              \"start\": \"10:00\",\n              \"end\": \"13:00\"\n            }\n          ],\n          \"label\": \"10 AM – 1 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ]\n    },\n    \"doctors\": [\n      {\n        \"id\": 45,\n        \"doctor_id\": 45,\n        \"name\": \"Amit\",\n        \"surname\": \"Shah\",\n        \"full_name\": \"Amit Shah\",\n        \"image\": null,\n        \"degree\": \"MBBS\",\n        \"graduation\": \"MBBS\",\n        \"graduation_year\": null,\n        \"post_graduation\": null,\n        \"post_graduation_year\": null,\n        \"speciality\": \"General Medicine\",\n        \"speciality_detail\": null,\n        \"experience\": null,\n        \"fees\": null,\n        \"consultation_time\": null,\n        \"languages\": [],\n        \"bio\": null,\n        \"clinic_address\": \"Ring Road, Ahmedabad, Gujarat\",\n        \"clinic_time\": [\n          \"9 AM – 2 PM\",\n          \"4 PM – 9 PM\"\n        ],\n        \"sessions\": [\n          \"09:00 - 14:00\",\n          \"16:00 - 21:00\"\n        ]\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Book a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.success) { pm.collectionVariables.set('appointment_id', body.data.appointment.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/patient/send-request-clinic",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinic_id\": {{clinic_id}},\n  \"doctor_id\": {{doctor_id}},\n  \"session_id\": {{session_id}},\n  \"token_no\": 5,\n  \"name\": \"Asha Patel\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Books a token in the open session of today. The patient is the logged-in one; name is the name for this booking (optional). The booking keeps the session's hours as they are now, also if the clinic changes them later.\n\nA patient can hold one token a day with a doctor at a clinic (409 ALREADY_BOOKED, with that booking's appointment_id); after cancelling it they can book again. If two patients take the same token at the same moment, one gets it and the other gets 409 TOKEN_ALREADY_BOOKED."
+          },
+          "response": [
+            {
+              "name": "Booked",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Token booked\",\n  \"data\": {\n    \"appointment\": {\n      \"patient_id\": 101,\n      \"patient_name\": \"Asha Patel\",\n      \"patient_mobile\": null,\n      \"booked_by\": null,\n      \"dr_id\": 45,\n      \"clinic_id\": 12,\n      \"token_no\": 5,\n      \"is_clinic_booking\": 1,\n      \"amount\": null,\n      \"is_freeslot\": 0,\n      \"varAppointment\": \"2026-12-23\",\n      \"session_id\": 801,\n      \"session_number\": 1,\n      \"startTime\": \"09:00\",\n      \"endTime\": \"14:00\",\n      \"varSympton\": \"\",\n      \"varSymptondesc\": \"\",\n      \"updated_at\": \"2026-12-23T05:01:00.000000Z\",\n      \"created_at\": \"2026-12-23T10:31:00+05:30\",\n      \"id\": 9501,\n      \"doctor_id\": 45,\n      \"name\": \"Asha Patel\",\n      \"date\": \"2026-12-23\",\n      \"status\": \"booked\",\n      \"session_start_time\": \"09:00\",\n      \"session_end_time\": \"14:00\"\n    },\n    \"patient_name\": \"Asha Patel\",\n    \"token_no\": 5,\n    \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\",\n    \"clinic\": {\n      \"id\": 12,\n      \"name\": \"City Clinic\"\n    }\n  }\n}"
+            },
+            {
+              "name": "Token already booked",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"TOKEN_ALREADY_BOOKED\",\n  \"message\": \"Token 5 is already booked. Please select another token.\",\n  \"data\": {\n    \"error\": \"Token 5 is already booked. Please select another token.\"\n  }\n}"
+            },
+            {
+              "name": "Patient already has a token",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"ALREADY_BOOKED\",\n  \"message\": \"You already have token 5 with this doctor today. Cancel it to book another one.\",\n  \"data\": {\n    \"error\": \"You already have token 5 with this doctor today. Cancel it to book another one.\",\n    \"appointment_id\": 9501\n  }\n}"
+            },
+            {
+              "name": "Session closed",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"SESSION_CLOSED\",\n  \"message\": \"This session has ended for today.\",\n  \"data\": {\n    \"error\": \"This session has ended for today.\"\n  }\n}"
+            },
+            {
+              "name": "Session of another day",
+              "status": "Unprocessable Content",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_SESSION\",\n  \"message\": \"This session is not on the clinic's schedule for Wednesday. Please refresh and try again.\",\n  \"data\": {\n    \"error\": \"This session is not on the clinic's schedule for Wednesday. Please refresh and try again.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "My tokens",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/patient/my-clinic-tokens",
+            "description": "The patient's booked tokens from today on (optional: clinic_id, doctor_id, date). session_number and session_start_time/session_end_time are those of the booking, not of the current schedule; running_token is that session's. For a booking made before clinics had sessions the four session fields are null."
+          },
+          "response": [
+            {
+              "name": "Tokens",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"tokens\": [\n      {\n        \"appointment_id\": 9501,\n        \"name\": \"Asha Patel\",\n        \"patient_name\": \"Asha Patel\",\n        \"token_no\": 5,\n        \"date\": \"2026-12-23\",\n        \"clinic_id\": 12,\n        \"clinic_name\": \"City Clinic\",\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"status\": \"booked\",\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"running_token\": 3,\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Cancel my token",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{patient_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/patient/cancel-appointment-clinic",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": {{appointment_id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cancels the patient's own booking and frees its token. reason is optional."
+          },
+          "response": [
+            {
+              "name": "Cancelled",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Appointment cancelled successfully!\",\n  \"data\": {\n    \"appointment_id\": 9501,\n    \"clinic_id\": 12,\n    \"session_id\": 801,\n    \"token_no\": 5,\n    \"user\": {\n      \"id\": 101,\n      \"name\": \"Asha\",\n      \"lastname\": \"Patel\",\n      \"country\": null,\n      \"state\": null,\n      \"email\": \"asha@example.test\",\n      \"varProfile\": \"null\"\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Doctor app",
+      "description": "With the login token of a doctor or employee of the clinic. An employee of a clinic with several doctors must always send doctor_id.",
+      "item": [
+        {
+          "name": "My clinic",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/my-clinic",
+            "description": "The logged-in doctor's or employee's clinic. status 0 = temporarily closed. weekly_timings has all 7 days with their sessions."
+          },
+          "response": [
+            {
+              "name": "Clinic",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"role\": \"employee\",\n    \"clinic\": {\n      \"id\": 12,\n      \"name\": \"City Clinic\",\n      \"image\": null,\n      \"registration_no\": null,\n      \"email\": null,\n      \"phone\": \"+919000000012\",\n      \"website\": null,\n      \"address\": \"Ring Road, Ahmedabad, Gujarat\",\n      \"city_name\": \"Ahmedabad\",\n      \"state_name\": \"Gujarat\",\n      \"description\": null,\n      \"status\": 1,\n      \"timezone\": \"Asia/Kolkata\",\n      \"clinic_time\": [\n        \"9 AM – 2 PM\",\n        \"4 PM – 9 PM\"\n      ],\n      \"timings\": [\n        {\n          \"session_id\": 801,\n          \"session_number\": 1,\n          \"start\": \"09:00\",\n          \"end\": \"14:00\"\n        },\n        {\n          \"session_id\": 802,\n          \"session_number\": 2,\n          \"start\": \"16:00\",\n          \"end\": \"21:00\"\n        }\n      ],\n      \"is_open_today\": true,\n      \"weekly_timings\": [\n        {\n          \"day\": \"monday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 701,\n              \"session_number\": 1,\n              \"start\": \"08:00\",\n              \"end\": \"11:00\"\n            }\n          ],\n          \"label\": \"8 AM – 11 AM\"\n        },\n        {\n          \"day\": \"tuesday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"wednesday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 801,\n              \"session_number\": 1,\n              \"start\": \"09:00\",\n              \"end\": \"14:00\"\n            },\n            {\n              \"session_id\": 802,\n              \"session_number\": 2,\n              \"start\": \"16:00\",\n              \"end\": \"21:00\"\n            }\n          ],\n          \"label\": \"9 AM – 2 PM, 4 PM – 9 PM\"\n        },\n        {\n          \"day\": \"thursday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"friday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        },\n        {\n          \"day\": \"saturday\",\n          \"is_holiday\": false,\n          \"sessions\": [\n            {\n              \"session_id\": 901,\n              \"session_number\": 1,\n              \"start\": \"10:00\",\n              \"end\": \"13:00\"\n            }\n          ],\n          \"label\": \"10 AM – 1 PM\"\n        },\n        {\n          \"day\": \"sunday\",\n          \"is_holiday\": true,\n          \"sessions\": [],\n          \"label\": \"Holiday\"\n        }\n      ],\n      \"max_tokens\": 10\n    },\n    \"doctors\": [\n      {\n        \"id\": 45,\n        \"doctor_id\": 45,\n        \"full_name\": \"Amit Shah\",\n        \"speciality\": \"General Medicine\",\n        \"degree\": \"MBBS\",\n        \"image\": null\n      }\n    ],\n    \"employees_count\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "My clinic's doctors",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/my-clinic/doctors",
+            "description": "The doctors to choose from; doctor_id is the one to send in the token APIs."
+          },
+          "response": [
+            {
+              "name": "Doctors",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"total\": 1,\n    \"doctors\": [\n      {\n        \"id\": 45,\n        \"doctor_id\": 45,\n        \"full_name\": \"Amit Shah\",\n        \"speciality\": \"General Medicine\",\n        \"degree\": \"MBBS\",\n        \"image\": null\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Book a token for a walk-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.success) { pm.collectionVariables.set('appointment_id', body.data.appointment.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/doctor/clinic-token/book",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinic_id\": {{clinic_id}},\n  \"doctor_id\": {{doctor_id}},\n  \"session_id\": {{session_id}},\n  \"token_no\": 5,\n  \"name\": \"Asha Patel\",\n  \"mobile\": \"9000000000\",\n  \"date\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Books a token of the open session for a patient without an account. The patient app sees it as booked at once. date is the day the app is showing: if that is no longer today the booking is refused (409 STALE_DATE). token_url is the patient's live token page and whatsapp_url sends it to them. Same errors as the patient app's booking."
+          },
+          "response": [
+            {
+              "name": "Booked",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Token booked\",\n  \"data\": {\n    \"appointment\": {\n      \"id\": 9502,\n      \"clinic_id\": 12,\n      \"doctor_id\": 45,\n      \"name\": \"Asha Patel\",\n      \"date\": \"2026-12-23\",\n      \"token_no\": 5,\n      \"status\": \"booked\",\n      \"session_id\": 801,\n      \"session_number\": 1,\n      \"session_start_time\": \"09:00\",\n      \"session_end_time\": \"14:00\",\n      \"created_at\": \"2026-12-23T10:31:00+05:30\"\n    },\n    \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\",\n    \"share_text\": \"Hi Asha Patel, your token at City Clinic with Dr. Amit Shah is 5 on 23 Dec 2026 (9 AM – 2 PM). Follow your turn live: https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\",\n    \"whatsapp_url\": \"https://wa.me/919000000000?text=Hi%20Asha%20Patel%2C%20your%20token%20at%20City%20Clinic%20with%20Dr.%20Amit%20Shah%20is%205%20on%2023%20Dec%202026%20%289%20AM%20%E2%80%93%202%20PM%29.%20Follow%20your%20turn%20live%3A%20https%3A%2F%2Fapp.noraya.in%2Fclinic%2F12%2Fdoctor%2F45%2Ftoken%2F5%3Fsession%3D801%26date%3D2026-12-23\",\n    \"booked_by\": {\n      \"id\": 47,\n      \"name\": \"Front Desk\",\n      \"role\": \"employee\"\n    },\n    \"appointment_id\": 9502,\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"token_no\": 5,\n    \"patient_name\": \"Asha Patel\",\n    \"mobile\": \"9000000000\"\n  }\n}"
+            },
+            {
+              "name": "Date is not today",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"STALE_DATE\",\n  \"message\": \"This date is not today at the clinic. Please refresh and try again.\",\n  \"data\": {\n    \"error\": \"This date is not today at the clinic. Please refresh and try again.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Patients of a session",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/doctor/clinic-patients?clinic_id={{clinic_id}}&doctor_id={{doctor_id}}&date={{today}}&session_id={{session_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "doctor",
+                "clinic-patients"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}",
+                  "description": "from patient/clinics or my-clinic"
+                },
+                {
+                  "key": "doctor_id",
+                  "value": "{{doctor_id}}",
+                  "description": "the doctor whose queue it is"
+                },
+                {
+                  "key": "date",
+                  "value": "{{today}}",
+                  "description": "YYYY-MM-DD, also a past date"
+                },
+                {
+                  "key": "session_id",
+                  "value": "{{session_id}}",
+                  "description": "from clinic-sessions"
+                }
+              ]
+            },
+            "description": "The patients holding a token in one session of a date, in token order; the counts and running_token are that session's."
+          },
+          "response": [
+            {
+              "name": "One session",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": 801,\n    \"running_token\": 3,\n    \"total_patients\": 6,\n    \"present_count\": 3,\n    \"sessions\": [\n      {\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"start\": \"09:00\",\n        \"end\": \"14:00\"\n      }\n    ],\n    \"patients\": [\n      {\n        \"appointment_id\": 9490,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 1,\n        \"name\": \"Patient 1\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/1?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9491,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 2,\n        \"name\": \"Patient 2\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/2?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9492,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 3,\n        \"name\": \"Patient 3\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/3?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9493,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 4,\n        \"name\": \"Patient 4\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/4?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9502,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 5,\n        \"name\": \"Asha Patel\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\",\n        \"booked_by\": {\n          \"id\": 47,\n          \"name\": \"Front Desk\",\n          \"role\": \"employee\"\n        }\n      },\n      {\n        \"appointment_id\": 9494,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 7,\n        \"name\": \"Patient 7\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/7?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Patients of a whole day",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/doctor/clinic-patients?clinic_id={{clinic_id}}&doctor_id={{doctor_id}}&date={{today}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "doctor",
+                "clinic-patients"
+              ],
+              "query": [
+                {
+                  "key": "clinic_id",
+                  "value": "{{clinic_id}}",
+                  "description": "from patient/clinics or my-clinic"
+                },
+                {
+                  "key": "doctor_id",
+                  "value": "{{doctor_id}}",
+                  "description": "the doctor whose queue it is"
+                },
+                {
+                  "key": "date",
+                  "value": "{{today}}",
+                  "description": "YYYY-MM-DD, also a past date"
+                }
+              ]
+            },
+            "description": "Without session_id: every session of the date. Group the patients by session_id. The counts are of the whole day and running_token is always 0, so don't use it as the live counter. For a past date sessions shows the hours that were booked, whatever the schedule is now."
+          },
+          "response": [
+            {
+              "name": "Whole day",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"success\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": null,\n    \"running_token\": 0,\n    \"total_patients\": 6,\n    \"present_count\": 3,\n    \"sessions\": [\n      {\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"start\": \"09:00\",\n        \"end\": \"14:00\"\n      },\n      {\n        \"session_id\": 802,\n        \"session_number\": 2,\n        \"start\": \"16:00\",\n        \"end\": \"21:00\"\n      }\n    ],\n    \"patients\": [\n      {\n        \"appointment_id\": 9490,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 1,\n        \"name\": \"Patient 1\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/1?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9491,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 2,\n        \"name\": \"Patient 2\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/2?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9492,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 3,\n        \"name\": \"Patient 3\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": true,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/3?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9493,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 4,\n        \"name\": \"Patient 4\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/4?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      },\n      {\n        \"appointment_id\": 9502,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 5,\n        \"name\": \"Asha Patel\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/5?session=801&date=2026-12-23\",\n        \"booked_by\": {\n          \"id\": 47,\n          \"name\": \"Front Desk\",\n          \"role\": \"employee\"\n        }\n      },\n      {\n        \"appointment_id\": 9494,\n        \"session_id\": 801,\n        \"session_number\": 1,\n        \"session_start_time\": \"09:00\",\n        \"session_end_time\": \"14:00\",\n        \"token_no\": 7,\n        \"name\": \"Patient 7\",\n        \"mobile\": \"9000000000\",\n        \"is_present\": false,\n        \"doctor_id\": 45,\n        \"doctor_name\": \"Amit Shah\",\n        \"token_url\": \"https://app.noraya.in/clinic/12/doctor/45/token/7?session=801&date=2026-12-23\",\n        \"booked_by\": null\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Move the running token (+/-)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/doctor/clinic-token/update",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinic_id\": {{clinic_id}},\n  \"doctor_id\": {{doctor_id}},\n  \"session_id\": {{session_id}},\n  \"value\": 4,\n  \"expected_running_token\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "value is the new running token and expected_running_token the one the app is showing. It moves one step at a time, from 0 to max_tokens, and only while the session is open. If someone else moved it meanwhile the answer is 409 STALE_COUNTER with the current running_token."
+          },
+          "response": [
+            {
+              "name": "Moved",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Now serving token 4.\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"session_id\": 801,\n    \"running_token\": 4,\n    \"max_tokens\": 10\n  }\n}"
+            },
+            {
+              "name": "Someone else moved it",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"STALE_COUNTER\",\n  \"message\": \"The running token has changed to 4. Please refresh.\",\n  \"data\": {\n    \"error\": \"The running token has changed to 4. Please refresh.\",\n    \"session_id\": 801,\n    \"running_token\": 4\n  }\n}"
+            },
+            {
+              "name": "Session closed",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"SESSION_CLOSED\",\n  \"message\": \"This session has ended for today.\",\n  \"data\": {\n    \"error\": \"This session has ended for today.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Mark a patient present",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/doctor/clinic-patients/attendance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": {{appointment_id}},\n  \"is_present\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "is_present is 1 or 0. present_count is of the token's own session."
+          },
+          "response": [
+            {
+              "name": "Present",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Patient marked present.\",\n  \"data\": {\n    \"appointment_id\": 9502,\n    \"session_id\": 801,\n    \"token_no\": 5,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"is_present\": true,\n    \"total_patients\": 6,\n    \"present_count\": 4\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Cancel a token",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/doctor/clinic-token/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": {{appointment_id}},\n  \"reason\": \"Patient requested cancellation\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cancels one booking and frees its token. reason is optional. A patient who booked in the app gets a notification."
+          },
+          "response": [
+            {
+              "name": "Cancelled",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Token 5 cancelled. It can be booked again.\",\n  \"data\": {\n    \"appointment_id\": 9502,\n    \"session_id\": 801,\n    \"status\": \"cancelled\",\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"date\": \"2026-12-23\",\n    \"token_no\": 5,\n    \"patient_name\": \"Asha Patel\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Clear a session",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{doctor_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/doctor/clinic-token/clear",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinic_id\": {{clinic_id}},\n  \"doctor_id\": {{doctor_id}},\n  \"session_id\": {{session_id}},\n  \"date\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cancels every booked token of one doctor in one session of today and sets its running token back to 0. session_id and date (today) are both required; it never clears a whole day. The cancelled bookings stay as history, and patients who were still waiting get a notification."
+          },
+          "response": [
+            {
+              "name": "Cleared",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Cleared 5 booked tokens.\",\n  \"data\": {\n    \"clinic_id\": 12,\n    \"doctor_id\": 45,\n    \"session_id\": 801,\n    \"date\": \"2026-12-23\",\n    \"cleared_count\": 5,\n    \"cleared_tokens\": 5,\n    \"running_token\": 0,\n    \"max_tokens\": 10\n  }\n}"
+            },
+            {
+              "name": "No session_id",
+              "status": "Unprocessable Content",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_SESSION\",\n  \"message\": \"session_id is required to clear a token queue.\",\n  \"data\": {\n    \"error\": \"session_id is required to clear a token queue.\"\n  }\n}"
+            },
+            {
+              "name": "Another clinic",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"code\": \"FORBIDDEN\",\n  \"message\": \"You are not linked to this clinic.\",\n  \"data\": {\n    \"error\": \"You are not linked to this clinic.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

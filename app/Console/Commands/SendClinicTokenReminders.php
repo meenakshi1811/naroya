@@ -4,7 +4,7 @@ namespace App\Console\Commands;
 
 use App\Http\Controllers\NotificationController;
 use App\Models\Appointment;
-use App\Models\ClinicTokenQueue;
+use App\Support\ClinicQueue;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 
@@ -67,21 +67,15 @@ class SendClinicTokenReminders extends Command
         }
 
         $tokenNo = (int) $appointment->token_no;
-        $runningToken = (int) ClinicTokenQueue::where('clinic_id', $appointment->clinic_id)
-            ->where('doctor_id', $appointment->dr_id)
-            ->where('queue_date', $appointment->varAppointment)
-            ->value('current_token');
+        $queue = ClinicQueue::of($appointment, $appointment->clinic);
+        $runningToken = $queue->runningToken();
 
         // Already called (or the queue was reset): nothing to remind about.
         if ($runningToken === 0 || $runningToken >= $tokenNo) {
             return;
         }
 
-        $ahead = Appointment::where('clinic_id', $appointment->clinic_id)
-            ->where('dr_id', $appointment->dr_id)
-            ->where('varAppointment', $appointment->varAppointment)
-            ->where('chrIsCanceled', 'N')
-            ->where('chrIsRejected', 'N')
+        $ahead = $queue->bookings()
             ->where('token_no', '>', $runningToken)
             ->where('token_no', '<', $tokenNo)
             ->count();

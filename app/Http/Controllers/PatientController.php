@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Illuminate\Support\Facades\Http;
+use App\Exceptions\ClinicApiException;
 use App\Models\Patients;
 use App\Models\Appointment;
 use App\Services\PatientRegistrationService;
@@ -1402,8 +1403,8 @@ class PatientController extends Controller
 
 
     /**
-     * GET|POST /api/patient/clinics: id and name of every active clinic with at least
-     * one approved doctor. Filters by state_id / city_id exactly like the doctor listings.
+     * GET|POST /api/patient/clinics: every active clinic with at least one approved doctor, with
+     * those doctors and today's hours. Filters by state_id / city_id exactly like the doctor listings.
      */
     public function clinics(Request $request)
     {
@@ -1412,18 +1413,35 @@ class PatientController extends Controller
         $query = Clinic::query()
             ->where('clinics.is_active', true)
             ->whereHas('doctors', fn ($doctorQuery) => $doctorQuery->where('chrApproval', 'Y'))
+            ->with([
+                'doctors' => fn ($doctorQuery) => $doctorQuery->where('chrApproval', 'Y')->orderBy('name')->select(['id', 'clinic_id', 'name', 'surname']),
+                'sessions',
+                'cityRel:id,name',
+                'stateRel:id,name',
+                'countryRel:id,countryname',
+            ])
             ->orderBy('clinics.name');
 
         $this->applyLocationFilter($query, $locationFilters, 'clinics.city_id', 'clinics.state');
 
-        $clinics = $query->get(['clinics.id', 'clinics.name'])
+        $clinics = $query->get()
             ->map(fn (Clinic $clinic) => [
                 'id' => $clinic->id,
                 'name' => $clinic->name,
+                'image' => $clinic->logo_url,
+                'address' => $clinic->full_address,
+                'timezone' => $clinic->timezone,
+                'clinic_time' => $clinic->timing_labels, // today's hours, as text to show
+                'doctors' => $clinic->doctors->map(fn (User $doctor) => [
+                    'doctor_id' => $doctor->id,
+                    'full_name' => trim($doctor->name . ' ' . ($doctor->surname ?? '')),
+                    'sessions' => $clinic->session_ranges, // today's; every doctor keeps the clinic's hours
+                ]),
             ])
             ->values();
 
         return response()->json([
+            'success' => true,
             'message' => 'success',
             'data' => [
                 'clinics' => $clinics,
@@ -1440,12 +1458,7 @@ class PatientController extends Controller
         $clinicId = $request->input('clinic_id');
 
         if (! is_numeric($clinicId) || (int) $clinicId < 1) {
-            return response()->json([
-                'message' => 'clinic_id is required.',
-                'data' => [
-                    'error' => 'clinic_id is required.',
-                ],
-            ], 400);
+            throw new ClinicApiException('INVALID_REQUEST', 'clinic_id is required.', 400);
         }
 
         $clinic = Clinic::where('is_active', true)
@@ -1453,16 +1466,11 @@ class PatientController extends Controller
             ->find((int) $clinicId);
 
         if (! $clinic) {
-            return response()->json([
-                'message' => 'Clinic not found.',
-                'data' => [
-                    'error' => 'Clinic not found.',
-                ],
-            ], 400);
+            throw new ClinicApiException('INVALID_REQUEST', 'Clinic not found.', 400);
         }
 
         $address = $clinic->full_address;
-        $clinicTime = $clinic->timing_labels;
+        $clinicTime = $clinic->timing_labels; // today's hours, as text to show
 
         $doctors = $clinic->doctors()
             ->where('chrApproval', 'Y')
@@ -1475,6 +1483,7 @@ class PatientController extends Controller
 
         $doctors = $doctors->map(fn (User $doctor) => [
             'id' => $doctor->id,
+            'doctor_id' => $doctor->id,
             'name' => $doctor->name,
             'surname' => $doctor->surname,
             'full_name' => trim($doctor->name . ' ' . ($doctor->surname ?? '')),
@@ -1496,9 +1505,11 @@ class PatientController extends Controller
             'bio' => $doctor->bio_handle,
             'clinic_address' => $address,
             'clinic_time' => $clinicTime,
+            'sessions' => $clinic->session_ranges, // today's; every doctor keeps the clinic's hours
         ])->values();
 
         return response()->json([
+            'success' => true,
             'message' => 'success',
             'data' => [
                 'clinic' => [
@@ -1509,9 +1520,10 @@ class PatientController extends Controller
                     'city_name' => $clinic->cityRel?->name,
                     'state_name' => $clinic->stateRel?->name,
                     'phone' => $clinic->phone,
-                    'clinic_time' => $clinicTime, // today's hours
-                    'timings' => $clinic->sessionsOn(Carbon::today()) ?? [],
-                    'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                    'timezone' => $clinic->timezone,
+                    'clinic_time' => $clinicTime,
+                    'timings' => $clinic->sessionsOn($clinic->today())->map->toHours()->all(),
+                    'is_open_today' => $clinic->isOpenToday(),
                     'weekly_timings' => $clinic->weeklyTimingsForApi(),
                 ],
                 'doctors' => $doctors,

@@ -94,12 +94,12 @@
                     @forelse($clinic->timing_labels as $label)
                         <div>{{ $label }}</div>
                     @empty
-                        <span class="cm-muted">{{ $clinic->isClosedOn(now()) ? 'Holiday' : 'Not set' }}</span>
+                        <span class="cm-muted">{{ $clinic->sessions->isEmpty() ? 'Not set' : 'Holiday' }}</span>
                     @endforelse
                 </div>
             </div>
             <div>
-                <div class="cm-stat-label">Max tokens / day</div>
+                <div class="cm-stat-label">Max tokens / session</div>
                 <div class="cm-hero-stat-value">
                     @if($clinic->max_tokens)
                         {{ number_format($clinic->max_tokens) }}
@@ -111,29 +111,43 @@
         </div>
     </div>
 
-    @if($weekly = $clinic->weeklyTimingsForApi())
-        <div class="cm-card mb-4">
-            <div class="cm-card-header">
-                <div>
-                    <h2 class="cm-card-title">Weekly hours</h2>
-                    <p class="cm-card-subtitle">Patients can't book tokens on a holiday.</p>
-                </div>
-                <div class="cm-header-actions">
-                    <a href="{{ route('admin.clinic.edit', $clinic) }}" class="btn btn-light btn-sm"><i class="bi bi-pencil me-1"></i> Edit hours</a>
-                </div>
+    <div class="cm-card mb-4">
+        <div class="cm-card-header">
+            <div>
+                <h2 class="cm-card-title">Weekly hours</h2>
+                <p class="cm-card-subtitle">Every session has its own tokens and running token for each doctor. The ID is the session_id the apps use.</p>
             </div>
-            <div class="cm-card-body pt-0">
-                <dl class="cm-week-list">
-                    @foreach($weekly as $day)
-                        @php $isToday = $day['day'] === strtolower(now()->englishDayOfWeek); @endphp
-                        <dt class="{{ $isToday ? 'is-today' : '' }}">{{ ucfirst($day['day']) }}@if($isToday) <span class="cm-small">(today)</span>@endif</dt>
-                        <dd class="{{ $day['is_holiday'] ? 'cm-muted' : '' }}">{{ $day['label'] }}</dd>
-                    @endforeach
-                </dl>
+            <div class="cm-header-actions">
+                <a href="{{ route('admin.clinic.edit', $clinic) }}" class="btn btn-light btn-sm"><i class="bi bi-pencil me-1"></i> {{ $clinic->sessions->isEmpty() ? 'Set hours' : 'Edit hours' }}</a>
             </div>
         </div>
+        <div class="cm-card-body">
+            @if($clinic->sessions->isEmpty())
+                <div class="cm-alert cm-alert-error mb-0" role="status">
+                    <i class="bi bi-exclamation-octagon-fill"></i>
+                    <div>No hours are set, so patients and staff can't book tokens at this clinic yet.</div>
+                </div>
+            @else
+                <dl class="cm-week-list">
+                    @foreach(\App\Support\ClinicHours::DAYS as $day)
+                        @php
+                            $isToday = $day === \App\Support\ClinicHours::dayOf($clinic->localNow());
+                            $daySessions = $clinic->sessionsOnDay($day);
+                        @endphp
+                        <dt class="{{ $isToday ? 'is-today' : '' }}">{{ ucfirst($day) }}@if($isToday) <span class="cm-small">(today)</span>@endif</dt>
+                        <dd class="{{ $daySessions->isEmpty() ? 'cm-muted' : '' }}">
+                            @forelse($daySessions as $session)
+                                <div>Session {{ $session->number }} · {{ $session->label() }} <span class="cm-small cm-muted">ID {{ $session->id }}</span></div>
+                            @empty
+                                Holiday
+                            @endforelse
+                        </dd>
+                    @endforeach
+                </dl>
+            @endif
+        </div>
+    </div>
 
-    @endif
     <div class="cm-card">
         <div class="cm-card-header">
             <div>

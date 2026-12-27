@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ServesClinicApps;
 use App\Mail\ClinicEmployeeCredentialsMail;
 use App\Models\Clinic;
 use App\Models\GeneralSetting;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -21,6 +21,8 @@ use Laravel\Passport\RefreshToken;
  */
 class ClinicStaffController extends Controller
 {
+    use ServesClinicApps;
+
     /** GET /api/my-clinic: the logged-in doctor's or employee's clinic. */
     public function clinic(Request $request): JsonResponse
     {
@@ -46,9 +48,10 @@ class ClinicStaffController extends Controller
                 'state_name' => $clinic->stateRel?->name,
                 'description' => $clinic->description,
                 'status' => $clinic->is_active ? 1 : 0,
+                'timezone' => $clinic->timezone,
                 'clinic_time' => $clinic->timing_labels, // today's hours
-                'timings' => $clinic->sessionsOn(Carbon::today()) ?? [],
-                'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                'timings' => $clinic->sessionsOn($clinic->today())->map->toHours()->all(),
+                'is_open_today' => $clinic->isOpenToday(),
                 'weekly_timings' => $clinic->weeklyTimingsForApi(),
                 'max_tokens' => $clinic->max_tokens,
             ],
@@ -247,7 +250,7 @@ class ClinicStaffController extends Controller
         ], 'Employee deleted successfully.');
     }
 
-    /** The logged-in doctor's or employee's active clinic, or an error response. */
+    /** The logged-in doctor's or employee's clinic (also while it is temporarily closed), or an error response. */
     private function ownClinic(Request $request, array $with = []): Clinic|JsonResponse
     {
         $user = $request->user();
@@ -256,11 +259,9 @@ class ClinicStaffController extends Controller
             return $this->pendingApproval();
         }
 
-        $clinic = $user->clinic_id
-            ? Clinic::where('is_active', true)->with($with)->find($user->clinic_id)
-            : null;
+        $clinic = $user->clinic_id ? Clinic::with($with)->find($user->clinic_id) : null;
 
-        return $clinic ?: $this->error('You are not linked to an active clinic.');
+        return $clinic ?: $this->error('You are not linked to a clinic.');
     }
 
     /** The clinic's approved doctors, by name. */
@@ -273,6 +274,7 @@ class ClinicStaffController extends Controller
             ->get(['id', 'clinic_id', 'name', 'surname', 'category', 'varProfile', 'varGraduation', 'varPostGraduation'])
             ->map(fn (User $doctor) => [
                 'id' => $doctor->id,
+                'doctor_id' => $doctor->id,
                 'full_name' => $this->fullName($doctor),
                 'speciality' => $doctor->categoryRel?->title,
                 'degree' => collect([$doctor->varGraduation, $doctor->varPostGraduation])->filter()->implode(', '),
@@ -287,7 +289,7 @@ class ClinicStaffController extends Controller
         $user = $request->user();
 
         if ($user->isEmployee()) {
-            return $this->error('Only the clinic\'s doctors can manage employees.', 403);
+            return $this->error('Only the clinic\'s doctors can manage employees.', 403, 'FORBIDDEN');
         }
 
         if ($user->chrApproval !== 'Y') {
@@ -357,26 +359,10 @@ class ClinicStaffController extends Controller
     private function pendingApproval(): JsonResponse
     {
         return response()->json([
+            'success' => false,
+            'code' => 'FORBIDDEN',
             'message' => 'Your account is currently pending approval. Please contact your administration for further assistance.',
             'status' => 200,
         ], 200);
-    }
-
-    private function success(array $data, string $message = 'success'): JsonResponse
-    {
-        return response()->json([
-            'message' => $message,
-            'data' => $data,
-        ], 200);
-    }
-
-    private function error(string $message, int $status = 400): JsonResponse
-    {
-        return response()->json([
-            'message' => $message,
-            'data' => [
-                'error' => $message,
-            ],
-        ], $status);
     }
 }

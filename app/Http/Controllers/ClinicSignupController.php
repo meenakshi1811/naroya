@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ServesClinicApps;
 use App\Models\City;
 use App\Models\Clinic;
 use App\Models\Country;
 use App\Models\GeneralSetting;
 use App\Models\Language;
 use App\Models\User;
+use App\Services\ClinicSchedule;
 use App\Support\ClinicHours;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +22,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Self sign-up for a doctor who runs a clinic, in two steps: the account (step 1,
@@ -28,6 +31,12 @@ use Illuminate\Validation\ValidationException;
  */
 class ClinicSignupController extends Controller
 {
+    use ServesClinicApps;
+
+    public function __construct(private readonly ClinicSchedule $schedule)
+    {
+    }
+
     /**
      * POST /api/clinic/signup with first_name, surname, email, country_code, mobile, password
      * and language_ids (the languages the doctor speaks, ids from GET /api/languages, e.g. [1, 2]).
@@ -84,46 +93,37 @@ class ClinicSignupController extends Controller
         $token = $this->issueToken($user->email, $request->input('password'));
 
         if ($token === null) {
-            return response()->json([
-                'message' => 'Your account was created. Please log in to continue.',
-                'data' => [
-                    'user_id' => $user->id,
-                    'next_step' => 'login',
-                ],
-            ], 200);
+            return $this->success([
+                'user_id' => $user->id,
+                'next_step' => 'login',
+            ], 'Your account was created. Please log in to continue.');
         }
 
-        return response()->json([
-            'message' => 'Account created. Now add your clinic details.',
-            'data' => [
-                'user' => [
-                    'id' => $user->id,
-                    'first_name' => $user->name,
-                    'surname' => $user->surname,
-                    'email' => $user->email,
-                    'country_code' => '+' . ltrim($request->input('country_code'), '+'),
-                    'mobile' => $request->input('mobile'),
-                    'language_ids' => $user->language_ids ?? [],
-                    'languages' => $this->languagesOf($user),
-                ],
-                'role' => User::ROLE_DOCTOR,
-                'clinic_id' => null,
-                'next_step' => 'clinic_details',
-                'token_type' => $token['token_type'] ?? 'Bearer',
-                'expires_in' => $token['expires_in'] ?? null,
-                'access_token' => $token['access_token'],
-                'refresh_token' => $token['refresh_token'] ?? null,
+        return $this->success([
+            'user' => [
+                'id' => $user->id,
+                'first_name' => $user->name,
+                'surname' => $user->surname,
+                'email' => $user->email,
+                'country_code' => '+' . ltrim($request->input('country_code'), '+'),
+                'mobile' => $request->input('mobile'),
+                'language_ids' => $user->language_ids ?? [],
+                'languages' => $this->languagesOf($user),
             ],
-        ], 200);
+            'role' => User::ROLE_DOCTOR,
+            'clinic_id' => null,
+            'next_step' => 'clinic_details',
+            'token_type' => $token['token_type'] ?? 'Bearer',
+            'expires_in' => $token['expires_in'] ?? null,
+            'access_token' => $token['access_token'],
+            'refresh_token' => $token['refresh_token'] ?? null,
+        ], 'Account created. Now add your clinic details.');
     }
 
     /** GET /api/clinic/profile: the logged-in user's sign-up step-1 fields, to show or edit. */
     public function profile(Request $request): JsonResponse
     {
-        return response()->json([
-            'message' => 'success',
-            'data' => $this->profileData($request->user()),
-        ], 200);
+        return $this->success($this->profileData($request->user()));
     }
 
     /**
@@ -204,25 +204,23 @@ class ClinicSignupController extends Controller
             }
         });
 
-        return response()->json([
-            'message' => 'Profile updated.',
-            'data' => $this->profileData($user->fresh()),
-        ], 200);
+        return $this->success($this->profileData($user->fresh()), 'Profile updated.');
     }
 
     /**
      * POST /api/clinic/signup/clinic (multipart, with the step-1 login token): clinic_name,
      * address, state_id, city_id, pincode, speciality_id, qualification, clinic_photo
-     * (optional image), terms_accepted (1), and optionally status (1 active / 0 inactive,
-     * default 1), max_tokens (tokens per doctor per day, blank = no limit) and timings
-     * (hours per day, see ClinicHours). Creates the clinic with the doctor in it.
+     * (optional image), terms_accepted (1), and optionally status (1 active / 0 temporarily
+     * closed, default 1), max_tokens (tokens per doctor per session, blank = no limit) and timings
+     * (sessions per day, see ClinicHours::parse; a day left out is a holiday). Creates the clinic
+     * with the doctor in it.
      */
     public function clinic(Request $request): JsonResponse
     {
         $user = $request->user();
 
         if ($user->isEmployee()) {
-            return $this->error('Only a doctor can register a clinic.', 403);
+            return $this->error('Only a doctor can register a clinic.', 403, 'FORBIDDEN');
         }
 
         if ($user->clinic_id) {
@@ -234,30 +232,19 @@ class ClinicSignupController extends Controller
             return $input;
         }
 
-        $photo = $request->file('clinic_photo')
-            ? $this->storePhoto($request->file('clinic_photo'))
-            : null;
+        $clinic = new Clinic();
+        $clinic->email = $user->email;
+        $clinic->phone = $user->phoneNumber;
+        $clinic->is_active = true;
+        $clinic->owner_id = $user->id;
+        $clinic->terms_accepted_at = Carbon::now();
 
-        $clinic = DB::transaction(function () use ($request, $user, $input, $photo) {
-            $clinic = new Clinic();
-            $clinic->email = $user->email;
-            $clinic->phone = $user->phoneNumber;
-            $clinic->logo = $photo;
-            $clinic->is_active = true;
-            $clinic->owner_id = $user->id;
-            $clinic->terms_accepted_at = Carbon::now();
-            $this->fillClinic($clinic, $user, $request, $input);
+        $this->saveClinic($clinic, $user, $request, $input);
 
-            $user->clinic_id = $clinic->id;
-            $user->save();
-
-            return $clinic;
-        });
-
-        return response()->json([
-            'message' => 'Clinic registered. Choose a subscription plan to continue.',
-            'data' => $this->clinicData($clinic, $user) + ['next_step' => 'subscription'],
-        ], 200);
+        return $this->success(
+            $this->clinicData($clinic, $user) + ['next_step' => 'subscription'],
+            'Clinic registered. Choose a subscription plan to continue.'
+        );
     }
 
     /** GET /api/clinic/details: the logged-in doctor's clinic with its sign-up fields, to show or edit. */
@@ -270,15 +257,14 @@ class ClinicSignupController extends Controller
             return $this->error('Your account is not linked to a clinic.', 404);
         }
 
-        return response()->json([
-            'message' => 'success',
-            'data' => $this->clinicData($clinic, $user),
-        ], 200);
+        return $this->success($this->clinicData($clinic, $user));
     }
 
     /**
      * POST /api/clinic/update (multipart): the clinic owner changes any step-2 field; only the
-     * fields sent change. timings replaces the whole week (days left out become holidays).
+     * fields sent change. timings replaces the sessions of the days it has: an empty day becomes a
+     * holiday, and a day left out stays as it is. A session keeps its session_id when that is sent
+     * with it. Refused as a whole if patients hold a token the change would take away.
      */
     public function update(Request $request): JsonResponse
     {
@@ -290,36 +276,24 @@ class ClinicSignupController extends Controller
         }
 
         if ((int) $clinic->owner_id !== (int) $user->id) {
-            return $this->error('Only the clinic owner can change the clinic details.', 403);
+            return $this->error('Only the clinic owner can change the clinic details.', 403, 'FORBIDDEN');
         }
 
-        $input = $this->validateClinic($request, true, $clinic);
+        $input = $this->validateClinic($request, true);
         if ($input instanceof JsonResponse) {
             return $input;
         }
 
-        $oldPhoto = $clinic->logo;
-        if ($request->file('clinic_photo')) {
-            $clinic->logo = $this->storePhoto($request->file('clinic_photo'));
-        }
+        $this->saveClinic($clinic, $user, $request, $input);
 
-        DB::transaction(fn () => $this->fillClinic($clinic, $user, $request, $input));
-
-        if ($clinic->logo !== $oldPhoto && $oldPhoto) {
-            File::delete(public_path(Clinic::LOGO_PATH . '/' . $oldPhoto));
-        }
-
-        return response()->json([
-            'message' => 'Clinic details updated.',
-            'data' => $this->clinicData($clinic->fresh(), $user->fresh()),
-        ], 200);
+        return $this->success($this->clinicData($clinic->fresh(), $user->fresh()), 'Clinic details updated.');
     }
 
     /**
      * Validates the step-2 fields (all optional when $partial) and checks the city is in the
-     * state. Returns the parsed city (City or null) and timings (weekly hours or null).
+     * state. Returns the parsed city (City or null) and the posted days' sessions.
      */
-    private function validateClinic(Request $request, bool $partial, ?Clinic $clinic = null): array|JsonResponse
+    private function validateClinic(Request $request, bool $partial): array|JsonResponse
     {
         $required = $partial ? 'sometimes|required' : 'required';
 
@@ -347,7 +321,7 @@ class ClinicSignupController extends Controller
             'city_id' => 'city',
             'speciality_id' => 'speciality',
             'clinic_photo' => 'clinic photo',
-            'max_tokens' => 'tokens per day',
+            'max_tokens' => 'tokens per session',
         ]);
 
         if ($validator->fails()) {
@@ -359,18 +333,15 @@ class ClinicSignupController extends Controller
             return $this->error('The selected city is not in the selected state.');
         }
 
-        try {
-            $timings = $request->has('timings') ? ClinicHours::normalize($request->input('timings')) : null;
-        } catch (ValidationException $e) {
-            return $this->error(collect($e->errors())->flatten()->first());
-        }
-
-        return ['city' => $city, 'timings' => $timings];
+        return ['city' => $city, 'timings' => ClinicHours::parse($request->input('timings'))];
     }
 
-    /** Applies the sent step-2 fields to the clinic and its doctor, and saves both. */
-    private function fillClinic(Clinic $clinic, User $user, Request $request, array $input): void
+    /** Applies the sent step-2 fields to the clinic, its weekly sessions and its doctor, and saves them all or none. */
+    private function saveClinic(Clinic $clinic, User $user, Request $request, array $input): void
     {
+        $oldPhoto = $clinic->logo;
+        $newPhoto = $request->file('clinic_photo') ? $this->storePhoto($request->file('clinic_photo')) : null;
+
         if ($request->filled('clinic_name')) {
             $clinic->name = trim($request->input('clinic_name'));
         }
@@ -392,11 +363,9 @@ class ClinicSignupController extends Controller
         if ($request->has('max_tokens')) {
             $clinic->max_tokens = $request->filled('max_tokens') ? (int) $request->input('max_tokens') : null;
         }
-        if ($request->has('timings')) {
-            $clinic->weekly_timings = $input['timings'];
-            $clinic->timings = null; // the old daily sessions; weekly hours replace them
+        if ($newPhoto) {
+            $clinic->logo = $newPhoto;
         }
-        $clinic->save();
 
         if ($request->filled('speciality_id')) {
             $user->category = (int) $request->input('speciality_id');
@@ -404,7 +373,22 @@ class ClinicSignupController extends Controller
         if ($request->filled('qualification')) {
             $user->varGraduation = trim($request->input('qualification'));
         }
-        $user->save();
+
+        try {
+            DB::transaction(function () use ($clinic, $user, $input) {
+                $this->schedule->save($clinic, $input['timings']);
+                $user->clinic_id = $clinic->id;
+                $user->save();
+            });
+        } catch (Throwable $e) {
+            $this->deletePhoto($newPhoto);
+
+            throw $e;
+        }
+
+        if ($newPhoto) {
+            $this->deletePhoto($oldPhoto);
+        }
     }
 
     /** The step-1 fields as the profile APIs return them. */
@@ -529,7 +513,8 @@ class ClinicSignupController extends Controller
                 'image' => $clinic->logo_url,
                 'status' => $clinic->is_active ? 1 : 0,
                 'max_tokens' => $clinic->max_tokens,
-                'is_open_today' => ! $clinic->isClosedOn(Carbon::today()),
+                'timezone' => $clinic->timezone,
+                'is_open_today' => $clinic->isOpenToday(),
                 'timings' => $clinic->weeklyTimingsForApi(),
             ],
             'speciality_id' => $user->category ? (int) $user->category : null,
@@ -568,13 +553,10 @@ class ClinicSignupController extends Controller
         return $fileName;
     }
 
-    private function error(string $message, int $status = 400): JsonResponse
+    private function deletePhoto(?string $fileName): void
     {
-        return response()->json([
-            'message' => $message,
-            'data' => [
-                'error' => $message,
-            ],
-        ], $status);
+        if ($fileName) {
+            File::delete(public_path(Clinic::LOGO_PATH . '/' . $fileName));
+        }
     }
 }
