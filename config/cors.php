@@ -27,7 +27,7 @@ return [
 
     'exposed_headers' => [],
 
-    'max_age' => 0,
+    'max_age' => 7200, // browsers remember the preflight for 2 hours instead of repeating it before every call
 
     'supports_credentials' => false,
 
