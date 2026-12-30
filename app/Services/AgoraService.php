@@ -12,8 +12,8 @@ class AgoraService
 
     public function __construct()
     {
-        $this->appId = env('AGORA_APP_ID');
-        $this->appCertificate = env('AGORA_APP_CERTIFICATE');
+        $this->appId = config('services.agora.app_id');
+        $this->appCertificate = config('services.agora.app_certificate');
     }
 
     /**

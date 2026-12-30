@@ -530,8 +530,8 @@ class ClinicSignupController extends Controller
         try {
             $response = Http::asForm()->timeout(20)->post(rtrim((string) config('app.url'), '/') . '/oauth/token', [
                 'grant_type' => 'password',
-                'client_id' => env('PASSWORD_CLIENT_ID'),
-                'client_secret' => env('PASSWORD_CLIENT_SECRET'),
+                'client_id' => config('services.passport.password_client_id'),
+                'client_secret' => config('services.passport.password_client_secret'),
                 'username' => $email,
                 'password' => $password,
                 'scope' => '',

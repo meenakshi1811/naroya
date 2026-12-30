@@ -37,4 +37,21 @@ return [
         'webhook_secret' => env('RAZORPAY_WEBHOOK_SECRET'),
     ],
 
+    // Read these with config(), never env(): env() is empty outside config files once
+    // "php artisan config:cache" has run, and then nobody can log in.
+    'passport' => [
+        'password_client_id' => env('PASSWORD_CLIENT_ID'),
+        'password_client_secret' => env('PASSWORD_CLIENT_SECRET'),
+    ],
+
+    'agora' => [
+        'app_id' => env('AGORA_APP_ID'),
+        'app_certificate' => env('AGORA_APP_CERTIFICATE'),
+    ],
+
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'test_secret' => env('STRIPE__test_SECRET'),
+    ],
+
 ];

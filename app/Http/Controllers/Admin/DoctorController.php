@@ -114,8 +114,8 @@ class DoctorController extends Controller
 
         Stripe::setApiKey(
             $doctor->test_mode == 'Y'
-                ? env('STRIPE__test_SECRET')
-                : env('STRIPE_SECRET')
+                ? config('services.stripe.test_secret')
+                : config('services.stripe.secret')
         );
 
         $account = Account::retrieve($doctor->stripe_account_id);

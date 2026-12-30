@@ -232,7 +232,7 @@
 
     function Aprroval() {
         var approval = 'Y';
-        var appUrl = "{{ env('APP_URL') }}";
+        var appUrl = "{{ config('app.url') }}";
         $.ajax({
             url: appUrl + 'admin/doctor',
             type: 'POST',
@@ -314,7 +314,7 @@
 
     $('#updatePaymentBtn').on('click', function() {
         var doctorId = $('#doctor_id').val();
-        var appUrl = "{{ env('APP_URL') }}";
+        var appUrl = "{{ config('app.url') }}";
         var paymentAmount = parseFloat($('#paymentAmount').val());
 
         if (!paymentAmount || paymentAmount <= 0) {

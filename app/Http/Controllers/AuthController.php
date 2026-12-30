@@ -165,8 +165,8 @@ class AuthController extends Controller
             $response = $http->post(config('app.url') . 'oauth/token', [
                 'form_params' => [
                     'grant_type' => 'password',
-                    'client_id' => env('PASSWORD_CLIENT_ID'),
-                    'client_secret' => env('PASSWORD_CLIENT_SECRET'),
+                    'client_id' => config('services.passport.password_client_id'),
+                    'client_secret' => config('services.passport.password_client_secret'),
                     'username' => $request->email,
                     'password' => $request->password,
                     'scope' => '',
