@@ -602,7 +602,7 @@ class PatientController extends Controller
                     }
                 }
             } catch (\Exception $e) {
-                dd($e);
+                report($e);
                 return response()->json([
                     'message' => 'Unauthorized request',
                     'data' => [
@@ -1375,7 +1375,7 @@ class PatientController extends Controller
                     }
                 }
             } catch (\Exception $e) {
-                dd($e);
+                report($e);
                 if (method_exists($e, 'errors')) {
                     return response()->json([
                         'message' => 'Please Provide Valid details!',

@@ -251,7 +251,7 @@ class AuthController extends Controller
             ], 200);
     
         } catch (\Exception $e) {
-            dd($e);
+            report($e);
             if (method_exists($e, 'errors')) {
                 return response()->json([
                     'message' => 'Please Provide Valid details!',
