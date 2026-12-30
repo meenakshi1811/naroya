@@ -72,7 +72,7 @@ class ClinicAppointmentController extends Controller
         ]);
 
         if ($doctor->fcm_token) {
-            (new NotificationController())->sendPushNotification(
+            (new NotificationController())->sendAfterResponse(
                 $doctor->fcm_token,
                 'New Appointment Request',
                 'You have a new appointment request from ' . $appointment->patientDisplayName() . ' (token ' . $appointment->token_no . ', ' . $session->label() . ')',
@@ -214,7 +214,7 @@ class ClinicAppointmentController extends Controller
         $doctor = $appointment->doctor;
 
         if ($doctor && $doctor->fcm_token) {
-            (new NotificationController())->sendPushNotification(
+            (new NotificationController())->sendAfterResponse(
                 $doctor->fcm_token,
                 'Appointment Canceled',
                 'The appointment with ' . $appointment->patientDisplayName() . ($releasedToken ? " (token {$releasedToken})" : '') . ' has been canceled.' . ($reason !== '' ? " Reason: {$reason}" : ''),

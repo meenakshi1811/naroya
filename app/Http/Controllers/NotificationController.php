@@ -126,6 +126,16 @@ class NotificationController extends Controller
     }
 
     /**
+     * As sendPushNotification(), but sent once the API's response has gone out, so a slow
+     * Google call never keeps the app waiting. Only for HTTP requests: a queue worker or a
+     * command would hold the push until it exits, so those call sendPushNotification().
+     */
+    public function sendAfterResponse($token, $title, $body, $appType, array $data = [], string $action = 'unknown'): void
+    {
+        app()->terminating(fn () => $this->sendPushNotification($token, $title, $body, $appType, $data, $action));
+    }
+
+    /**
      * Google's access token lasts an hour, so it is cached and reused instead of being
      * fetched again for every push (that extra round trip made each push slow).
      */

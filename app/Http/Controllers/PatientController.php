@@ -1344,7 +1344,7 @@ class PatientController extends Controller
 
                         if ($doctor && $doctor->fcm_token) {
                             $notificationController = new NotificationController();
-                           $notificationController->sendPushNotification(
+                           $notificationController->sendAfterResponse(
                                 $doctor->fcm_token,
                                 'New Appointment Request',
                                 'You have a new appointment request from ' . $patient->name,

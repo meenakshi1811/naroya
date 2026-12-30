@@ -698,7 +698,7 @@ class ClinicTokenController extends Controller
             return;
         }
 
-        (new NotificationController())->sendPushNotification(
+        (new NotificationController())->sendAfterResponse(
             $fcmToken,
             'Token cancelled',
             'Your token' . ($appointment->token_no ? ' ' . $appointment->token_no : '') . ' at ' . $clinic->name . ' was cancelled by the clinic.'

@@ -1175,7 +1175,7 @@ class AuthController extends Controller
                         
                         if (! empty($patient->fcm_token)) {
                             $notificationController = new NotificationController();
-                            $notificationController->sendPushNotification(
+                            $notificationController->sendAfterResponse(
                                 $patient->fcm_token,
                                 'Appointment Accepted',
                                 'Your appointment request has been accepted by Dr. ' . $user->name,
@@ -1203,7 +1203,7 @@ class AuthController extends Controller
                         
                         if (! empty($patient->fcm_token)) {
                             $notificationController = new NotificationController();
-                            $notificationController->sendPushNotification(
+                            $notificationController->sendAfterResponse(
                                 $patient->fcm_token,
                                 'Appointment Rejected',
                                 'Your appointment request has been rejected by Dr. ' . $user->name . '. Reason: ' . $request->reason,

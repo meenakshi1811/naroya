@@ -39,7 +39,7 @@ class AppointmentController extends Controller
                 $doctor = $appointment->doctor;
 
                 if ($doctor && $doctor->fcm_token) {
-                    (new NotificationController())->sendPushNotification(
+                    (new NotificationController())->sendAfterResponse(
                         $doctor->fcm_token,
                         "Appointment Canceled",
                         "The appointment with {$patient->name} has been canceled. Reason: {$request->reason}",
@@ -119,7 +119,7 @@ class AppointmentController extends Controller
             $doctor = $appointment->doctor;
 
             if ($doctor && $doctor->fcm_token) {
-                (new NotificationController())->sendPushNotification(
+                (new NotificationController())->sendAfterResponse(
                     $doctor->fcm_token,
                     'Appointment Removed',
                     "The appointment with {$patient->name} was removed because the time slot was already booked.",
