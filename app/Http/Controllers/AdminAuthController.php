@@ -26,8 +26,8 @@ class AdminAuthController extends Controller
             return redirect()->intended('/admin/doctor');
         }
 
-        return back()->withErrors([
-            'email' => 'The provided credentials do not match our records.',
+        return back()->withInput($request->only('email'))->withErrors([
+            'email' => 'Incorrect email or password. Please try again.',
         ]);
     }
 

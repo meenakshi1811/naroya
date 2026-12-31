@@ -28,8 +28,11 @@
                     @csrf
                     <div class="card-body login-card-body">
                     <p class="login-box-msg">Sign in to start your session</p>
+                        @if ($errors->any())
+                            <div class="alert alert-danger py-2" role="alert">{{ $errors->first() }}</div>
+                        @endif
                         <div class="input-group mb-1">
-                            <div class="form-floating"><input  class="form-control" id="loginEmail" type="email" name="email" placeholder="Email" required> <label for="loginEmail">Email</label> </div>
+                            <div class="form-floating"><input  class="form-control" id="loginEmail" type="email" name="email" value="{{ old('email') }}" placeholder="Email" required> <label for="loginEmail">Email</label> </div>
                             <div class="input-group-text"> <span class="bi bi-envelope"></span> </div>
                         </div> 
                         <div class="input-group mb-1">
