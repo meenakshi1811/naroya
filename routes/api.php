@@ -37,7 +37,6 @@ Route::match(['get', 'post'], '/clinic-running-token', [App\Http\Controllers\Cli
 Route::match(['get', 'post'], '/clinic-tokens', [App\Http\Controllers\ClinicTokenController::class, 'tokens']);
 Route::match(['get', 'post'], '/clinic-available-tokens', [App\Http\Controllers\ClinicTokenController::class, 'available']);
 Route::post('/stripe/webhook', [App\Http\Controllers\StripeWebhookController::class, 'handle']);
-Route::post('/refund', [App\Http\Controllers\PaymentController::class, 'processRefund'])->middleware('throttle:payment');
 Route::post('/generate-agora-details', [App\Http\Controllers\AgoraController::class, 'generateAgoraDetails']);
 
 // Allow browser preflight requests for all doctor APIs before auth middleware runs.
