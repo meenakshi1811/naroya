@@ -43,6 +43,19 @@
         <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title mb-0">Payment Log</h3>
         </div>
+        <div class="card-body pb-0">
+            <ul class="nav nav-tabs">
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === 'appointments' ? 'active' : '' }}" href="{{ route('admin.payment-log') }}">Appointments</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === 'subscriptions' ? 'active' : '' }}" href="{{ route('admin.payment-log', ['tab' => 'subscriptions']) }}">Subscriptions</a>
+                </li>
+            </ul>
+        </div>
+        @if($tab === 'subscriptions')
+            @include('admin.partials.subscription-payments')
+        @else
         <div class="card-body table-responsive">
             <table id="paymentLogTable" class="table table-bordered table-striped">
                 <thead>
@@ -85,9 +98,11 @@
                 </tbody>
             </table>
         </div>
+        @endif
     </div>
 </div>
 
+@if($tab === 'appointments')
 <div class="modal fade" id="refundModal" tabindex="-1" role="dialog" aria-labelledby="refundModalLabel" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
@@ -105,13 +120,14 @@
         </div>
     </div>
 </div>
+@endif
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap4.min.js"></script>
 <script>
     $(function () {
-        $('#paymentLogTable').DataTable({
+        $('#paymentLogTable, #subscriptionPaymentTable').DataTable({
             paging: true,
             searching: true,
             ordering: true,
@@ -119,6 +135,7 @@
             pageLength: 10
         });
 
+        @if($tab === 'appointments')
         let selectedPaymentId = null;
         const refundModalElement = document.getElementById('refundModal');
         const refundModal = new bootstrap.Modal(refundModalElement);
@@ -161,6 +178,7 @@
                 }
             });
         });
+        @endif
     });
 </script>
 @endsection

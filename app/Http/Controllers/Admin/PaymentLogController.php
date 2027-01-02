@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\DoctorBankDetail;
 use App\Models\GeneralSetting;
+use App\Models\SubscriptionPayment;
 use Carbon\Carbon;
 
 class PaymentLogController extends Controller
@@ -34,8 +35,13 @@ class PaymentLogController extends Controller
         return view('admin.payment-ledger', compact('selectedDoctor', 'monthlySummaries', 'commissionPercentage', 'selectedYear', 'selectedMonth', 'yearOptions', 'monthOptions'));
     }
 
+    /** Two tabs: patients' appointment payments (default) and clinics' subscription payments (?tab=subscriptions). */
     public function showPaymentLogs(Request $request)
     {
+        if ($request->query('tab') === 'subscriptions') {
+            return $this->showSubscriptionPayments($request);
+        }
+
         $query = Payment::query()
             ->leftJoin('patients', 'payments.patient_id', '=', 'patients.id')
             ->leftJoin('users as doctors', 'payments.doctor_id', '=', 'doctors.id')
@@ -55,7 +61,46 @@ class PaymentLogController extends Controller
 
         $paymentLogs = $query->orderByDesc('payments.id')->get();
 
-        return view('admin.payment', compact('paymentLogs'));
+        return view('admin.payment', ['tab' => 'appointments', 'paymentLogs' => $paymentLogs]);
+    }
+
+    /**
+     * What clinics paid for their subscriptions, newest first. Payments made with Razorpay's
+     * test keys are no real money, so they are only listed with ?mode=test.
+     */
+    private function showSubscriptionPayments(Request $request)
+    {
+        $mode = $request->query('mode') === 'test' ? 'test' : 'live';
+
+        $subscriptionPayments = SubscriptionPayment::query()
+            ->join('clinic_subscriptions', 'clinic_subscriptions.id', '=', 'subscription_payments.clinic_subscription_id')
+            ->leftJoin('clinics', 'clinics.id', '=', 'clinic_subscriptions.clinic_id')
+            ->leftJoin('users as owners', 'owners.id', '=', 'clinic_subscriptions.user_id')
+            ->leftJoin('subscription_plans', 'subscription_plans.id', '=', 'clinic_subscriptions.plan_id')
+            ->when(
+                $mode === 'live',
+                fn ($query) => $query->where('clinic_subscriptions.razorpay_mode', 'live'),
+                fn ($query) => $query->where(fn ($q) => $q->where('clinic_subscriptions.razorpay_mode', '!=', 'live')->orWhereNull('clinic_subscriptions.razorpay_mode'))
+            )
+            ->orderByDesc('subscription_payments.paid_at')
+            ->orderByDesc('subscription_payments.id')
+            ->get([
+                'subscription_payments.*',
+                'clinic_subscriptions.status as subscription_status',
+                'clinic_subscriptions.auto_renew',
+                'clinics.name as clinic_name',
+                'owners.name as owner_name',
+                'owners.surname as owner_surname',
+                'owners.email as owner_email',
+                'subscription_plans.name as plan_name',
+            ]);
+
+        return view('admin.payment', [
+            'tab' => 'subscriptions',
+            'mode' => $mode,
+            'subscriptionPayments' => $subscriptionPayments,
+            'subscriptionTotal' => $subscriptionPayments->where('status', 'captured')->sum('amount'),
+        ]);
     }
 
     public function markMonthlyPayoutAsPaid(Request $request)
