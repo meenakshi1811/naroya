@@ -108,17 +108,107 @@ a:hover {
   --bs-table-accent-bg: #f4fbf4;
 }
 
-.dataTables_wrapper .dataTables_paginate .paginate_button.current,
-.dataTables_wrapper .dataTables_paginate .paginate_button.current:hover {
-  background: #109014 !important;
+/* Outline buttons in the theme green; some pages load Bootstrap 4 after this file, hence !important. */
+.btn-outline-primary {
+  background-color: #ffffff !important;
   border-color: #109014 !important;
-  color: #fff !important;
+  color: #0f7f13 !important;
 }
 
-.dataTables_wrapper .dataTables_paginate .paginate_button:hover {
-  background: #0d7811 !important;
-  border-color: #0d7811 !important;
-  color: #fff !important;
+.btn-outline-primary:hover,
+.btn-outline-primary:focus-visible,
+.btn-outline-primary:active,
+.btn-outline-primary.active {
+  background-color: #109014 !important;
+  border-color: #109014 !important;
+  color: #ffffff !important;
+}
+
+/* One look for every pagination: Laravel's links (.page-link), and DataTables with its own
+   markup (a.paginate_button) or Bootstrap's (li.paginate_button > .page-link). */
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.pagination .page-item .page-link,
+.dataTables_wrapper .dataTables_paginate a.paginate_button {
+  box-sizing: border-box;
+  display: inline-block;
+  min-width: 2.25rem;
+  margin: 0 !important;
+  padding: 0.375rem 0.75rem !important;
+  border: 1px solid #d7e7d8 !important;
+  border-radius: 0.375rem !important;
+  background: #ffffff !important;
+  box-shadow: none !important;
+  color: #0f7f13 !important;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none !important;
+}
+
+.pagination .page-item .page-link:hover,
+.dataTables_wrapper .dataTables_paginate a.paginate_button:hover {
+  border-color: #109014 !important;
+  background: #eaf6ea !important;
+  color: #0b6510 !important;
+}
+
+.pagination .page-item .page-link:focus-visible,
+.dataTables_wrapper .dataTables_paginate a.paginate_button:focus-visible {
+  outline: 2px solid #109014;
+  outline-offset: 1px;
+}
+
+.pagination .page-item.active .page-link,
+.dataTables_wrapper .dataTables_paginate a.paginate_button.current,
+.dataTables_wrapper .dataTables_paginate a.paginate_button.current:hover {
+  border-color: #109014 !important;
+  background: #109014 !important;
+  color: #ffffff !important;
+}
+
+.pagination .page-item.disabled .page-link,
+.dataTables_wrapper .dataTables_paginate a.paginate_button.disabled,
+.dataTables_wrapper .dataTables_paginate a.paginate_button.disabled:hover {
+  border-color: #e5e7eb !important;
+  background: #f9fafb !important;
+  color: #6b7280 !important;
+  cursor: default;
+}
+
+/* With Bootstrap markup the list item itself carries no style. */
+.dataTables_wrapper .dataTables_paginate li.paginate_button,
+.dataTables_wrapper .dataTables_paginate li.paginate_button:hover {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.dataTables_wrapper .dataTables_paginate > span {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin: 0 0.25rem;
+}
+
+/* The tabs of the payment log. */
+.payment-tabs .nav-link {
+  color: #4b5563;
+  font-weight: 600;
+}
+
+.payment-tabs .nav-link:hover {
+  color: #0f7f13;
+}
+
+.payment-tabs .nav-link.active {
+  border-top: 3px solid #109014;
+  color: #0f7f13;
 }
 
 .admin-list-header {
@@ -204,7 +294,18 @@ a:hover {
 
 .dataTables_wrapper .dataTables_paginate {
   margin-left: auto;
-  white-space: nowrap;
+}
+
+.dataTables_wrapper .dataTables_paginate .pagination {
+  justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .dataTables_wrapper .dataTables_paginate,
+  .dataTables_wrapper .dataTables_paginate .pagination {
+    justify-content: center;
+    text-align: center;
+  }
 }
 
 .status-badge {

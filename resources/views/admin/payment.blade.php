@@ -44,7 +44,7 @@
             <h3 class="card-title mb-0">Payment Log</h3>
         </div>
         <div class="card-body pb-0">
-            <ul class="nav nav-tabs">
+            <ul class="nav nav-tabs payment-tabs">
                 <li class="nav-item">
                     <a class="nav-link {{ $tab === 'appointments' ? 'active' : '' }}" href="{{ route('admin.payment-log') }}">Appointments</a>
                 </li>
@@ -56,7 +56,7 @@
         @if($tab === 'subscriptions')
             @include('admin.partials.subscription-payments')
         @else
-        <div class="card-body table-responsive">
+        <div class="card-body">
             <table id="paymentLogTable" class="table table-bordered table-striped">
                 <thead>
                     <tr>
@@ -128,6 +128,8 @@
 <script>
     $(function () {
         $('#paymentLogTable, #subscriptionPaymentTable').DataTable({
+            // Only the table scrolls sideways, not the search box and the pages.
+            dom: "<'row'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>><'table-responsive't><'row align-items-center'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
             paging: true,
             searching: true,
             ordering: true,

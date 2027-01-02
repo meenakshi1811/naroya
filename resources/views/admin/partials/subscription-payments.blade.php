@@ -1,5 +1,5 @@
 {{-- Subscriptions tab of the payment log: what clinics paid for their plans. View only. --}}
-<div class="card-body table-responsive">
+<div class="card-body">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             {{ $mode === 'live' ? 'Total received' : 'Test total (not real money)' }}:

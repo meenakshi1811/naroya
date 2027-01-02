@@ -103,6 +103,7 @@ function confirmDeletePatient(patientId) {
     $(document).ready(function() {
         // Initialize DataTable
         $('#patientTable').DataTable({
+            "dom": 'lf<"admin-list-table-wrap"t>ip', // only the table scrolls sideways
             "paging": true, // Enable pagination
             "searching": true, // Enable search
             "ordering": true, // Enable sorting

@@ -16,7 +16,7 @@
                 <a href="{{ route('admin.speciality.add') }}" class="btn btn-primary admin-list-add-button">Add Speciality</a>
             </div>
             <div class="card-body">
-                <div class="table-responsive admin-list-table-wrap">
+                <div>
                     <table id="datatable" class="table table-bordered table-hover admin-list-table">
                     <thead>
                         <tr>
@@ -62,6 +62,7 @@
 <script type="text/javascript">
     $(document).ready(function() {
         $('#datatable').DataTable({
+            "dom": 'lf<"admin-list-table-wrap"t>ip', // only the table scrolls sideways
             "paging": true,
             "searching": true,
             "ordering": true,
